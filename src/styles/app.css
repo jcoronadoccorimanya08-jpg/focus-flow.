@@ -1653,3 +1653,102 @@ body:has(.focus.is-full) .banner {
   border-top: 1px solid var(--line);
   padding-top: 10px;
 }
+
+/* ---------- Plan: repasos y exámenes ---------- */
+.rv .txt {
+  flex: 1;
+  min-width: 0;
+}
+.rv-date {
+  font-weight: 700;
+  color: var(--accent);
+  font-size: 0.85rem;
+  width: 56px;
+  flex: none;
+}
+.exam {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 14px;
+  padding: 16px;
+  align-items: center;
+}
+.exam-count {
+  display: grid;
+  justify-items: center;
+  min-width: 70px;
+  padding: 10px 8px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.exam-count b {
+  font-family: var(--font-display);
+  font-size: 2.2rem;
+  line-height: 1;
+  color: var(--accent);
+}
+.exam-count span {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.exam-txt {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.exam-today {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.exam-today.ok {
+  color: var(--accent);
+}
+.exam-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.past summary {
+  cursor: pointer;
+  color: var(--muted);
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+.flow-note {
+  text-align: center;
+  max-width: 360px;
+}
+.alarm-row .row-form {
+  width: 100%;
+}
+.flip-clock.hm .flip-card {
+  width: calc(var(--fs) * 1.5);
+}
+.scene-card {
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+}
+.scene-card svg.scene {
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  display: block;
+}
+.forest.hidden {
+  display: none;
+}
+.item.rv {
+  flex-wrap: wrap;
+}
+.item.rv .btn-row {
+  margin-left: auto;
+}
+@media (max-width: 520px) {
+  .item.rv .btn-row {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

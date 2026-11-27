@@ -37,13 +37,20 @@ function FlipCard({ value, flip }: { value: string; flip: FlipStyle }) {
   );
 }
 
-/** «25:00» con dos tarjetas: minutos y segundos. */
-export function FlipClock({ ms, flip, label }: { ms: number; flip: FlipStyle; label: string }) {
-  const total = Math.max(0, Math.ceil(ms / 1000));
-  const mm = String(Math.floor(total / 60)).padStart(2, '0');
-  const ss = String(total % 60).padStart(2, '0');
+/**
+ * «25:00» con dos tarjetas: minutos y segundos. En modo Flow (`up`) cuenta hacia arriba y, desde la primera
+ * hora, muestra horas y minutos («1:05»).
+ */
+export function FlipClock({ ms, flip, label, up = false }: { ms: number; flip: FlipStyle; label: string; up?: boolean }) {
+  const total = Math.max(0, up ? Math.floor(ms / 1000) : Math.ceil(ms / 1000));
+  const hours = up && total >= 3600;
+  const mm = hours ? String(Math.floor(total / 3600)) : String(Math.floor(total / 60)).padStart(2, '0');
+  const ss = hours ? String(Math.floor(total / 60) % 60).padStart(2, '0') : String(total % 60).padStart(2, '0');
+  const spoken = up
+    ? `${label}: llevas ${Math.floor(total / 3600) ? `${Math.floor(total / 3600)} horas y ` : ''}${Math.floor(total / 60) % (hours ? 60 : 1000)} minutos`
+    : `${label}: faltan ${Math.floor(total / 60)} minutos y ${total % 60} segundos`;
   return (
-    <div className="flip-clock" role="timer" aria-label={`${label}: faltan ${Math.floor(total / 60)} minutos y ${total % 60} segundos`}>
+    <div className={`flip-clock ${hours ? 'hm' : ''}`} role="timer" aria-label={spoken}>
       <FlipCard value={mm} flip={flip} />
       <div className="flip-colon" aria-hidden="true">
         <i />

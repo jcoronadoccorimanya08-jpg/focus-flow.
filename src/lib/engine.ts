@@ -3,7 +3,7 @@
  * El día cambia a las 00:00 de La Paz.
  */
 import { addDays, diffDays, rangeDates, weekday, type ISODate } from './dates';
-import type { AppState, Mode, Session, Settings, Subject, TimerState } from './types';
+import type { AppState, Exam, Mode, Review, Session, Settings, Subject, TimerState } from './types';
 
 // ---------------------------------------------------------------- Minutos
 
@@ -278,8 +278,23 @@ export function activeSubjects(state: AppState): Subject[] {
 
 // ---------------------------------------------------------------- El reloj (puro)
 
+/** Modo Flow: tope de 6 horas por vuelta. */
+export const FLOW_CAP_MIN = 360;
+/** Modo Flow: cada 50 minutos pregunta si sigues. */
+export const FLOW_CHECK_MS = 50 * 60_000;
+/** Modo Flow: si no respondes en 2 minutos, se pausa (y ese rato no cuenta). */
+export const FLOW_ANSWER_MS = 2 * 60_000;
+
+/** Trabajo y Flow son estudio (cuentan para tu arbolito); las pausas no. */
+export const isFocus = (mode: Mode): boolean => mode === 'work' || mode === 'flow';
+
 export function modeMinutes(s: Settings, mode: Mode): number {
-  return mode === 'work' ? s.work : mode === 'short' ? s.short : s.long;
+  return mode === 'work' ? s.work : mode === 'short' ? s.short : mode === 'long' ? s.long : FLOW_CAP_MIN;
+}
+
+/** Modo Flow: ¿ya toca preguntar «¿sigues?»? */
+export function flowCheckDue(t: TimerState, now: number): boolean {
+  return t.mode === 'flow' && t.runningSince !== null && elapsedMs(t, now) >= ((t.flowChecks ?? 0) + 1) * FLOW_CHECK_MS;
 }
 
 export function elapsedMs(t: TimerState, now: number): number {
@@ -292,6 +307,7 @@ export function remainingMs(t: TimerState, now: number): number {
 
 /** Después de terminar una vuelta: qué sigue y cómo queda el ciclo. */
 export function afterFinish(t: TimerState, s: Settings): { mode: Mode; cycle: number } {
+  if (t.mode === 'flow') return { mode: 'flow', cycle: t.cycle };
   if (t.mode !== 'work') return { mode: 'work', cycle: t.mode === 'long' ? 0 : t.cycle };
   const cycle = t.cycle + 1;
   return cycle >= Math.max(1, s.untilLong) ? { mode: 'long', cycle } : { mode: 'short', cycle };
@@ -306,3 +322,89 @@ export function freshTimer(s: Settings, mode: Mode, cycle: number, keep?: Partia
 export const STRICT_AWAY_MS = 10_000;
 /** Después de 2 vueltas seguidas que empezaron solas, pregunta «¿Sigues ahí?». */
 export const AUTO_CHAIN_LIMIT = 2;
+
+// ---------------------------------------------------------------- Repaso espaciado
+
+/** Repasar a los 1, 3, 7 y 15 días de aprender un tema. */
+export const REVIEW_DAYS = [1, 3, 7, 15] as const;
+
+/** Cuándo toca el próximo repaso (null si ya hiciste los 4). */
+export function reviewDue(r: Review): ISODate | null {
+  const d = REVIEW_DAYS[r.done];
+  return d === undefined ? null : addDays(r.learnedOn, d);
+}
+
+export interface ReviewItem {
+  r: Review;
+  due: ISODate;
+  /** Días de atraso (0 = hoy). */
+  late: number;
+}
+
+export function reviewsDue(state: AppState, today: ISODate): ReviewItem[] {
+  return (state.reviews ?? [])
+    .map((r) => ({ r, due: reviewDue(r) }))
+    .filter((x): x is { r: Review; due: ISODate } => x.due !== null && x.due <= today)
+    .map((x) => ({ ...x, late: diffDays(x.due, today) }))
+    .sort((a, b) => a.due.localeCompare(b.due));
+}
+
+export function reviewsUpcoming(state: AppState, today: ISODate, days = 14): ReviewItem[] {
+  const until = addDays(today, days);
+  return (state.reviews ?? [])
+    .map((r) => ({ r, due: reviewDue(r) }))
+    .filter((x): x is { r: Review; due: ISODate } => x.due !== null && x.due > today && x.due <= until)
+    .map((x) => ({ ...x, late: 0 }))
+    .sort((a, b) => a.due.localeCompare(b.due));
+}
+
+export const normTopic = (t: string): string =>
+  t
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+
+/** ¿Ya hay un repaso para este tema (y materia)? */
+export function hasReview(state: AppState, topic: string, subjectId?: string): boolean {
+  const k = normTopic(topic);
+  return (state.reviews ?? []).some((r) => normTopic(r.topic) === k && (r.subjectId ?? '') === (subjectId ?? ''));
+}
+
+// ---------------------------------------------------------------- Plan de examen
+
+export interface ExamStatus {
+  /** Días que faltan (0 = hoy es el examen; negativo = ya pasó). */
+  daysLeft: number;
+  goal: number;
+  /** Minutos estudiados para este examen (desde `since`). */
+  studied: number;
+  /** Cuánto te toca por día para llegar (desde hoy hasta el día antes del examen). */
+  perDay: number;
+  /** Lo de hoy. */
+  today: number;
+  todayLeft: number;
+  pct: number;
+}
+
+export function examStatus(state: AppState, e: Exam, today: ISODate): ExamStatus {
+  const goal = Math.round(e.goalHours * 60);
+  let studied = 0;
+  let todayMin = 0;
+  for (const s of state.sessions) {
+    if (s.date < e.since || s.date > today || !counted(s)) continue;
+    if (e.subjectId && s.subjectId !== e.subjectId) continue;
+    studied += counted(s);
+    if (s.date === today) todayMin += counted(s);
+  }
+  const daysLeft = diffDays(today, e.date);
+  const beforeToday = studied - todayMin;
+  const studyDays = Math.max(1, daysLeft);
+  const perDay = daysLeft < 0 ? 0 : Math.ceil(Math.max(0, goal - beforeToday) / studyDays);
+  return { daysLeft, goal, studied: Math.round(studied), perDay, today: Math.round(todayMin), todayLeft: Math.max(0, Math.round(perDay - todayMin)), pct: goal ? Math.min(100, Math.round((studied / goal) * 100)) : 0 };
+}
+
+export function upcomingExams(state: AppState, today: ISODate): Exam[] {
+  return (state.exams ?? []).filter((e) => e.date >= today).sort((a, b) => a.date.localeCompare(b.date));
+}

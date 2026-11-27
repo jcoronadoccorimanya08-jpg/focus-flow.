@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { UpdateBanner, useServiceWorker } from './components/UpdateBanner';
 import { BottomNav, ToastHost, type Tab } from './components/ui';
+import { reviewsDue } from './lib/engine';
+import { buildWidgetPayload, publishDays, sendWidget } from './lib/widget';
 import { useToday } from './lib/hooks';
 import { applyTheme } from './lib/look';
 import { flush, useStore } from './lib/store';
@@ -8,6 +10,7 @@ import { sync } from './lib/syncSetup';
 import { syncIdle, timer, useTimer } from './lib/timer';
 import { FocusScreen } from './screens/Focus';
 import { ForestScreen } from './screens/Forest';
+import { PlanScreen } from './screens/Plan';
 import { SettingsScreen } from './screens/Settings';
 import { StatsScreen } from './screens/Stats';
 
@@ -42,6 +45,13 @@ export function App() {
     if (phase === 'ready') void sync.syncNow();
   }, [phase]);
 
+  // Widget de Rachas y, solo números, para el «Bloque profundo» de Val Q.
+  useEffect(() => {
+    if (!state) return;
+    sendWidget(buildWidgetPayload(state, new Date()));
+    publishDays(state, today);
+  }, [state, today]);
+
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [tab]);
@@ -55,10 +65,11 @@ export function App() {
         <UpdateBanner needRefresh={sw.needRefresh} onUpdate={sw.update} />
         {tab === 'enfoque' && <FocusScreen state={state} today={today} active={tab === 'enfoque'} />}
         {tab === 'bosque' && <ForestScreen state={state} today={today} />}
+        {tab === 'plan' && <PlanScreen state={state} today={today} onStudy={() => setTab('enfoque')} />}
         {tab === 'stats' && <StatsScreen state={state} today={today} />}
         {tab === 'ajustes' && <SettingsScreen state={state} />}
       </div>
-      <BottomNav tab={tab} onChange={setTab} alerts={{ enfoque: running && tab !== 'enfoque' }} />
+      <BottomNav tab={tab} onChange={setTab} alerts={{ enfoque: running && tab !== 'enfoque', plan: reviewsDue(state, today).length > 0 }} />
       <ToastHost />
     </>
   );

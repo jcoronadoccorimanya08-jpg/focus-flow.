@@ -92,3 +92,58 @@ test('atajos de teclado, reiniciar guardando y ajustes (tema y preajuste)', asyn
   await page.locator('.nav').getByRole('button', { name: 'Enfoque' }).click();
   await expect(page.getByRole('timer')).toHaveAttribute('aria-label', /faltan 50 minutos/);
 });
+
+test('modo Flow: pregunta a los 50 min y, si respondes, sigue contando', async ({ page }) => {
+  await open(page);
+  await page.getByRole('radio', { name: /Flow/ }).click();
+  await page.getByRole('button', { name: 'Inicio' }).click();
+  await page.clock.fastForward(50 * 60_000);
+  await page.clock.runFor(1000);
+  const dlg = page.locator('dialog[open]');
+  await expect(dlg).toContainText('¿Sigues en Flow?');
+  await dlg.getByRole('button', { name: /Sigo/ }).click();
+  await page.clock.fastForward(10 * 60_000 - 1000);
+  await page.clock.runFor(500);
+  await expect(page.getByRole('timer')).toHaveAttribute('aria-label', /llevas 1 horas y 0 minutos/);
+  await page.getByRole('button', { name: 'Terminar y guardar (S)' }).click();
+  await expect(page.locator('.today-line')).toContainText('1 h');
+});
+
+test('plan: un tema terminado se agenda para repasar y un examen dice cuánto toca por día', async ({ page }) => {
+  await open(page);
+  await page.getByLabel('¿Qué vas a estudiar?').fill('Ciclo de Krebs');
+  await page.getByRole('button', { name: 'Inicio' }).click();
+  await page.clock.fastForward(25 * 60_000);
+  await page.clock.runFor(1000);
+  const dlg = page.locator('dialog[open]');
+  await dlg.getByLabel('Terminé «Ciclo de Krebs»').check();
+  await dlg.getByRole('button', { name: 'Listo' }).click();
+  await page.locator('.nav').getByRole('button', { name: 'Plan' }).click();
+  await expect(page.getByText('Próximos repasos')).toBeVisible();
+  await expect(page.locator('.item').filter({ hasText: 'Ciclo de Krebs' })).toContainText('Repaso 1 de 4');
+
+  await page.getByRole('button', { name: 'Agregar un examen' }).click();
+  await page.getByLabel('Examen', { exact: true }).fill('Parcial de Bioquímica');
+  await page.getByLabel('Horas que quieres estudiar').fill('10');
+  await page.getByRole('button', { name: 'Guardar' }).click();
+  await expect(page.locator('.exam')).toContainText('Parcial de Bioquímica');
+  await expect(page.locator('.exam')).toContainText('Llevas 25 min de 10 h');
+
+  await page.locator('.nav').getByRole('button', { name: 'Bosque' }).click();
+  await page.getByRole('radio', { name: /Paisaje/ }).click();
+  await expect(page.locator('svg.scene')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Guardar o compartir la imagen/ })).toBeEnabled();
+});
+
+test('modo Flow: si no respondes en 2 min, se pausa en el aviso y ese rato no cuenta', async ({ page }) => {
+  await open(page);
+  await page.getByRole('radio', { name: /Flow/ }).click();
+  await page.getByRole('button', { name: 'Inicio' }).click();
+  await page.clock.fastForward(50 * 60_000);
+  await page.clock.runFor(1000);
+  await expect(page.locator('dialog[open]')).toContainText('¿Sigues en Flow?');
+  await page.clock.fastForward(3 * 60_000);
+  await page.clock.runFor(1000);
+  await expect(page.getByRole('button', { name: 'Seguir' })).toBeVisible();
+  await expect(page.getByRole('timer')).toHaveAttribute('aria-label', /llevas 50 minutos/);
+});

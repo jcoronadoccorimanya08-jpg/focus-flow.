@@ -1,6 +1,7 @@
 /** Íconos de línea (trazos basados en Lucide, licencia ISC). */
 const PATHS = {
   play: <path d="M7 4.5v15l13-7.5z" />,
+  waves: <path d="M2 8c2-2 4-2 6 0s4 2 6 0 4-2 6 0M2 13c2-2 4-2 6 0s4 2 6 0 4-2 6 0M2 18c2-2 4-2 6 0s4 2 6 0 4-2 6 0" />,
   skip: (
     <>
       <path d="M5 4.5v15l11-7.5z" />

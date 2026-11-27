@@ -18,7 +18,8 @@ export function defaultSettings(startDate: ISODate, createdAt: string): Settings
     flip: 'pro',
     layout: 'auto',
     size: 100,
-    alarm: 'alarma',
+    alarm: 'despertador',
+    alarmBreak: 'marimba',
     volume: 0.9,
     repeatAlarm: true,
     vibrate: true,
@@ -27,6 +28,7 @@ export function defaultSettings(startDate: ISODate, createdAt: string): Settings
     ambientVolume: 0.5,
     ambientInBreaks: false,
     keepAwake: true,
+    autoReviews: true,
     startDate,
     createdAt,
   };
@@ -52,23 +54,29 @@ export const FLIPS: { id: FlipStyle; label: string }[] = [
 ];
 
 export const ALARMS: { id: AlarmSound; label: string }[] = [
-  { id: 'alarma', label: '🚨 Alarma fuerte' },
-  { id: 'digital', label: '⏰ Despertador digital' },
-  { id: 'campana', label: '🔔 Campana' },
-  { id: 'suave', label: '🎵 Suave' },
+  { id: 'despertador', label: '⏰ Despertador de campanilla (fuerte)' },
+  { id: 'campanas', label: '🔔 Campanas de torre' },
+  { id: 'marimba', label: '🎶 Marimba alegre' },
+  { id: 'cristal', label: '✨ Cristal' },
+  { id: 'cuenco', label: '🪷 Cuenco tibetano (suave)' },
+  { id: 'pajaros', label: '🐦 Pajaritos' },
+  { id: 'digital', label: '📟 Bip digital' },
 ];
 
 export const AMBIENTS: { id: Ambient; label: string }[] = [
   { id: 'off', label: 'Sin sonido' },
-  { id: 'rio', label: '🏞️ Río' },
-  { id: 'fogata', label: '🔥 Fogata' },
   { id: 'lluvia', label: '🌧️ Lluvia' },
+  { id: 'tormenta', label: '⛈️ Tormenta' },
+  { id: 'rio', label: '🏞️ Río' },
   { id: 'olas', label: '🌊 Olas' },
+  { id: 'fogata', label: '🔥 Fogata' },
+  { id: 'bosque', label: '🌳 Bosque con pajaritos' },
+  { id: 'noche', label: '🌙 Noche con grillos' },
   { id: 'viento', label: '🍃 Viento' },
   { id: 'marron', label: '🟤 Ruido suave' },
 ];
 
-export const MODE_LABEL = { work: 'Trabajo', short: 'Breve pausa', long: 'Pausa larga' } as const;
+export const MODE_LABEL = { work: 'Trabajo', short: 'Breve pausa', long: 'Pausa larga', flow: 'Flow' } as const;
 
 /** Para las pausas: algo corto que de verdad descansa. */
 export const PAUSE_TIPS = [

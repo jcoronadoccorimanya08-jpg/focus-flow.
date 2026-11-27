@@ -4,12 +4,13 @@ import type { ISODate } from './dates';
 export type ThemeName = 'oscuro' | 'luz' | 'medianoche' | 'arena';
 /** Cómo voltean los números: simple (sin animación), estándar o profesional (con sombra y bisagra). */
 export type FlipStyle = 'simple' | 'estandar' | 'pro';
-export type Mode = 'work' | 'short' | 'long';
+/** «flow»: cronómetro sin límite (para cuando estás inspirado). */
+export type Mode = 'work' | 'short' | 'long' | 'flow';
 export type Layout = 'auto' | 'horizontal' | 'vertical';
 /** Sonidos de la alarma (todos generados dentro de la app, sin internet). */
-export type AlarmSound = 'alarma' | 'campana' | 'digital' | 'suave';
+export type AlarmSound = 'despertador' | 'marimba' | 'campanas' | 'cristal' | 'cuenco' | 'pajaros' | 'digital';
 /** Sonidos de fondo para estudiar (también generados dentro de la app). */
-export type Ambient = 'off' | 'rio' | 'fogata' | 'lluvia' | 'olas' | 'viento' | 'marron';
+export type Ambient = 'off' | 'rio' | 'lluvia' | 'tormenta' | 'fogata' | 'olas' | 'viento' | 'bosque' | 'noche' | 'marron';
 
 export interface Subject {
   id: string;
@@ -64,7 +65,10 @@ export interface Settings {
   layout: Layout;
   /** Tamaño del reloj en %, de 70 a 150. */
   size: number;
+  /** Alarma al terminar una sesión de trabajo. */
   alarm: AlarmSound;
+  /** Alarma al terminar una pausa. */
+  alarmBreak: AlarmSound;
   /** 0 a 1. */
   volume: number;
   /** La alarma se repite hasta que toques «Listo» (máximo 2 minutos). */
@@ -75,6 +79,8 @@ export interface Settings {
   ambientVolume: number;
   ambientInBreaks: boolean;
   keepAwake: boolean;
+  /** Cada tema que terminas (✓) se agenda para repasar a los 1, 3, 7 y 15 días. */
+  autoReviews: boolean;
   /** Última materia usada. */
   lastSubjectId?: string;
   startDate: ISODate;
@@ -82,11 +88,37 @@ export interface Settings {
   createdAt: string;
 }
 
+/** Un examen: cuenta regresiva y cuántas horas quieres estudiar para él. */
+export interface Exam {
+  id: string;
+  name: string;
+  date: ISODate;
+  /** Si tiene materia, solo cuentan las sesiones de esa materia. */
+  subjectId?: string;
+  goalHours: number;
+  /** Desde cuándo cuentan las horas. */
+  since: ISODate;
+}
+
+/** Un tema para repasar a los 1, 3, 7 y 15 días de aprenderlo. */
+export interface Review {
+  id: string;
+  topic: string;
+  subjectId?: string;
+  learnedOn: ISODate;
+  /** Repasos hechos (0 a 4). */
+  done: number;
+  lastDoneOn?: ISODate;
+}
+
 export interface AppState {
   schema: 1;
   settings: Settings;
   subjects: Subject[];
   sessions: Session[];
+  /** Desde la 1.1. */
+  exams?: Exam[];
+  reviews?: Review[];
 }
 
 /** El reloj que corre ahora (solo en este dispositivo; no se sincroniza). */
@@ -109,4 +141,8 @@ export interface TimerState {
   awaySince?: number;
   /** Vueltas que empezaron solas seguidas, sin que toques nada (para «¿Sigues ahí?»). */
   autoChain: number;
+  /** Modo Flow: cuántas veces ya respondiste «sigo» (cada 50 min). */
+  flowChecks?: number;
+  /** Modo Flow: desde cuándo espera tu respuesta (ms). */
+  flowAskSince?: number;
 }

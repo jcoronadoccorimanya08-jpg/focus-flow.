@@ -2,11 +2,12 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { onToast, type ToastTone } from '../lib/feedback';
 import { Icon, type IconName } from './Icon';
 
-export type Tab = 'enfoque' | 'bosque' | 'stats' | 'ajustes';
+export type Tab = 'enfoque' | 'bosque' | 'plan' | 'stats' | 'ajustes';
 
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
   { id: 'enfoque', label: 'Enfoque', icon: 'clock' },
   { id: 'bosque', label: 'Bosque', icon: 'tree' },
+  { id: 'plan', label: 'Plan', icon: 'calendar' },
   { id: 'stats', label: 'Estadísticas', icon: 'chart' },
   { id: 'ajustes', label: 'Ajustes', icon: 'settings' },
 ];

@@ -94,18 +94,31 @@ export function SettingsScreen({ state }: { state: AppState }) {
 
       <SectionTitle>Alarma y avisos</SectionTitle>
       <section className="card rows">
-        <label className="row">
-          <span className="row-txt">
-            <b>Sonido de la alarma</b>
-          </span>
-          <select className="field mini" value={s.alarm} onChange={(e) => set({ alarm: e.target.value as AlarmSound })}>
-            {ALARMS.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        {(
+          [
+            ['alarm', 'Al terminar de estudiar', 'Fuerte, para que no se te pase.'],
+            ['alarmBreak', 'Al terminar la pausa', 'Para volver a estudiar.'],
+          ] as const
+        ).map(([key, label, hint]) => (
+          <div key={key} className="row col alarm-row">
+            <span className="row-txt">
+              <b>{label}</b>
+              <span>{hint}</span>
+            </span>
+            <div className="row-form">
+              <select className="field" value={s[key]} onChange={(e) => set({ [key]: e.target.value as AlarmSound })} aria-label={label}>
+                {ALARMS.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.label}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className="btn sm" onClick={() => previewAlarm(s[key], s.volume)}>
+                <Icon name="volume" size={18} /> Probar
+              </button>
+            </div>
+          </div>
+        ))}
         <label className="row">
           <span className="row-txt">
             <b>Volumen</b>
@@ -113,15 +126,7 @@ export function SettingsScreen({ state }: { state: AppState }) {
           </span>
           <input className="range" type="range" min={10} max={100} step={5} value={Math.round(s.volume * 100)} onChange={(e) => set({ volume: Number(e.target.value) / 100 })} aria-label="Volumen de la alarma" />
         </label>
-        <div className="row">
-          <span className="row-txt">
-            <b>Probar la alarma</b>
-            <span>Sube el volumen del dispositivo para que suene fuerte.</span>
-          </span>
-          <button type="button" className="btn sm" onClick={() => previewAlarm(s.alarm, s.volume)}>
-            <Icon name="volume" size={18} /> Probar
-          </button>
-        </div>
+        <p className="fine pad">Sube el volumen del dispositivo para que suene fuerte.</p>
         <Switch label="Repetir hasta que toque «Listo»" hint="Suena hasta 2 minutos, como un despertador." checked={s.repeatAlarm} onChange={(v) => set({ repeatAlarm: v })} />
         <Switch label="Vibrar" checked={s.vibrate} onChange={(v) => set({ vibrate: v })} />
         <Switch

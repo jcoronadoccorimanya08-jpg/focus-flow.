@@ -92,3 +92,32 @@ describe('el reloj', () => {
     expect(remainingMs(t, 1_000_000 + 99 * 60_000)).toBe(0);
   });
 });
+
+import { examStatus, flowCheckDue, FLOW_CHECK_MS, reviewDue, reviewsDue } from '../src/lib/engine';
+
+describe('modo Flow, repasos y examen', () => {
+  it('Flow pregunta cada 50 min', () => {
+    const s = st().settings;
+    const t = { ...freshTimer(s, 'flow', 0), runningSince: 0, elapsedMs: 0 };
+    expect(flowCheckDue(t, FLOW_CHECK_MS - 1)).toBe(false);
+    expect(flowCheckDue(t, FLOW_CHECK_MS)).toBe(true);
+    expect(flowCheckDue({ ...t, flowChecks: 1 }, FLOW_CHECK_MS + 1000)).toBe(false);
+    expect(afterFinish({ ...t }, s)).toEqual({ mode: 'flow', cycle: 0 });
+  });
+  it('repasos a los 1, 3, 7 y 15 días', () => {
+    const r = { id: 'r', topic: 'Krebs', learnedOn: '2026-11-10', done: 0 };
+    expect(reviewDue(r)).toBe('2026-11-11');
+    expect(reviewDue({ ...r, done: 1 })).toBe('2026-11-13');
+    expect(reviewDue({ ...r, done: 2 })).toBe('2026-11-17');
+    expect(reviewDue({ ...r, done: 3 })).toBe('2026-11-25');
+    expect(reviewDue({ ...r, done: 4 })).toBeNull();
+    const s = { ...st(), reviews: [r, { ...r, id: 'b', learnedOn: '2026-11-12' }] };
+    expect(reviewsDue(s, '2026-11-12').map((x) => [x.r.id, x.late])).toEqual([['r', 1]]);
+  });
+  it('examen: cuánto te toca por día', () => {
+    const s = st([ses('2026-11-09', 60, { subjectId: 'ana' }), ses('2026-11-10', 30, { subjectId: 'ana' }), ses('2026-11-10', 99)]);
+    const e = { id: 'e', name: 'Parcial', date: '2026-11-15', subjectId: 'ana', goalHours: 10, since: '2026-11-09' };
+    // 10 h = 600 min; antes de hoy 60; faltan 540 en 5 días (10 al 14) → 108 por día; hoy llevas 30.
+    expect(examStatus(s, e, '2026-11-10')).toMatchObject({ daysLeft: 5, goal: 600, studied: 90, perDay: 108, today: 30, todayLeft: 78, pct: 15 });
+  });
+});

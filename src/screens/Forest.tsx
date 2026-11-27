@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { ForestScene, MONTHS as MONTHS_LOWER, sceneToPng } from '../components/ForestScene';
 import { Icon } from '../components/Icon';
 import { TreeArt } from '../components/TreeArt';
-import { ConfirmDialog, ScreenHeader, Sheet } from '../components/ui';
+import { ConfirmDialog, ScreenHeader, Segmented, Sheet } from '../components/ui';
 import { addDays, addMonths, formatLong, rangeDates, weekday, type ISODate } from '../lib/dates';
 import { activeSubjects, counted, goalMinutes, hm, hours, laPazHour, minutesOn, sessionsOn, totals, treeOf, TREE_STAGES } from '../lib/engine';
 import { toast } from '../lib/feedback';
@@ -13,6 +14,9 @@ const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 
 export function ForestScreen({ state, today }: { state: AppState; today: ISODate }) {
   const [month, setMonth] = useState(today.slice(0, 7));
   const [day, setDay] = useState<ISODate | null>(null);
+  const [view, setView] = useState<'calendario' | 'paisaje'>('calendario');
+  const [saving, setSaving] = useState(false);
+  const sceneRef = useRef<SVGSVGElement>(null);
   const first = `${month}-01` as ISODate;
   const last = addDays(addMonths(first, 1), -1);
   const lead = (weekday(first) + 6) % 7;
@@ -39,7 +43,60 @@ export function ForestScreen({ state, today }: { state: AppState; today: ISODate
         🌳 {trees} {trees === 1 ? 'árbol' : 'árboles'} · {hours(tot.minutes)} · {tot.goalDays} {tot.goalDays === 1 ? 'día' : 'días'} con tu meta{tot.withered ? ` · 🥀 ${tot.withered} ${tot.withered === 1 ? 'seco' : 'secos'}` : ''}
       </p>
 
-      <section className="card forest">
+      <Segmented
+        label="Cómo ver tu bosque"
+        value={view}
+        onChange={setView}
+        options={[
+          { id: 'calendario', label: '🗓️ Calendario' },
+          { id: 'paisaje', label: '🏞️ Paisaje' },
+        ]}
+      />
+      {view === 'paisaje' && (
+        <section className="card scene-card">
+          <ForestScene ref={sceneRef} state={state} month={month} today={today} />
+          <p className="fine">Cada fila es una semana (la primera atrás) y cada árbol, un día que estudiaste: más minutos, más grande y con más vida.</p>
+          <button
+            type="button"
+            className="btn primary"
+            disabled={saving}
+            onClick={async () => {
+              if (!sceneRef.current) return;
+              setSaving(true);
+              try {
+                const blob = await sceneToPng(sceneRef.current);
+                const name = `mi-bosque-${MONTHS_LOWER[(m ?? 1) - 1]}-${y}.png`;
+                const file = new File([blob], name, { type: 'image/png' });
+                if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+                  try {
+                    await navigator.share({ files: [file], title: 'Mi bosque' });
+                  } catch (err) {
+                    if (!(err instanceof DOMException && err.name === 'AbortError')) throw err;
+                  }
+                } else {
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = name;
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  setTimeout(() => URL.revokeObjectURL(url), 2000);
+                  toast('Imagen guardada en Descargas 🖼️', 'success');
+                }
+              } catch {
+                toast('No se pudo crear la imagen.', 'error');
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            <Icon name="image" size={18} /> {saving ? 'Creando…' : 'Guardar o compartir la imagen'}
+          </button>
+        </section>
+      )}
+
+      <section className={`card forest ${view === 'paisaje' ? 'hidden' : ''}`}>
         <div className="forest-grid" role="grid" aria-label="Tu bosque del mes">
           {['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((d, i) => (
             <span key={i} className="forest-wd" aria-hidden="true">

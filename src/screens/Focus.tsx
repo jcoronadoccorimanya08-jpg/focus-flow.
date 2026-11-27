@@ -6,13 +6,13 @@ import { Segmented } from '../components/ui';
 import { AMBIENTS, MODE_LABEL, PAUSE_TIPS } from '../lib/config';
 import type { ISODate } from '../lib/dates';
 import { toggleFullscreen } from '../lib/device';
-import { activeSubjects, doneSessionsOn, elapsedMs, goalMinutes, hm, minutesOn, remainingMs, treeOf } from '../lib/engine';
+import { activeSubjects, doneSessionsOn, elapsedMs, FLOW_CHECK_MS, goalMinutes, hm, isFocus, minutesOn, remainingMs, treeOf } from '../lib/engine';
 import { toast } from '../lib/feedback';
 import { actions } from '../lib/store';
-import { timer, useTimer } from '../lib/timer';
+import { flowAsking, timer, useTimer } from '../lib/timer';
 import type { Ambient, AppState, Mode } from '../lib/types';
 
-const MODE_ICON: Record<Mode, IconName> = { work: 'briefcase', short: 'coffee', long: 'moon' };
+const MODE_ICON: Record<Mode, IconName> = { work: 'briefcase', short: 'coffee', long: 'moon', flow: 'waves' };
 
 export function FocusScreen({ state, today, active }: { state: AppState; today: ISODate; active: boolean }) {
   const { t, now, ask } = useTimer();
@@ -56,11 +56,12 @@ export function FocusScreen({ state, today, active }: { state: AppState; today: 
   const running = t.runningSince !== null;
   const rem = remainingMs(t, now);
   const ran = elapsedMs(t, now);
-  const progress = t.durationMs ? Math.min(1, ran / t.durationMs) : 0;
+  const flow = t.mode === 'flow';
+  const progress = flow ? (ran % FLOW_CHECK_MS) / FLOW_CHECK_MS : t.durationMs ? Math.min(1, ran / t.durationMs) : 0;
   const idle = !running && t.elapsedMs === 0;
   const done = doneSessionsOn(state, today);
   const todayMin = minutesOn(state, today);
-  const liveMin = todayMin + (t.mode === 'work' && !t.awaySince ? ran / 60_000 : 0);
+  const liveMin = todayMin + (isFocus(t.mode) && !t.awaySince ? ran / 60_000 : 0);
   const goal = goalMinutes(s);
   const tree = treeOf(liveMin);
   const subjects = activeSubjects(state);
@@ -68,7 +69,7 @@ export function FocusScreen({ state, today, active }: { state: AppState; today: 
   const dots = Math.max(1, s.untilLong);
 
   function askReset() {
-    if (t && t.mode === 'work' && elapsedMs(t, Date.now()) >= 60_000) setResetAsk(true);
+    if (t && isFocus(t.mode) && elapsedMs(t, Date.now()) >= 60_000) setResetAsk(true);
     else timer.reset(false);
   }
   function toggleFull() {
@@ -84,7 +85,7 @@ export function FocusScreen({ state, today, active }: { state: AppState; today: 
           value={t.mode}
           disabled={running}
           onChange={(m) => timer.setMode(m)}
-          options={(['work', 'short', 'long'] as Mode[]).map((m) => ({
+          options={(['work', 'short', 'long', 'flow'] as Mode[]).map((m) => ({
             id: m,
             label: (
               <>
@@ -95,15 +96,19 @@ export function FocusScreen({ state, today, active }: { state: AppState; today: 
         />
 
         <div className={`clock-wrap ${running ? 'running' : ''}`}>
-          <FlipClock ms={rem} flip={s.flip} label={MODE_LABEL[t.mode]} />
+          <FlipClock ms={flow ? ran : rem} up={flow} flip={s.flip} label={MODE_LABEL[t.mode]} />
           <div className="clock-bar" role="progressbar" aria-label="Avance de esta vuelta" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
             <i style={{ width: `${progress * 100}%` }} />
           </div>
+          {flow ? (
+            <p className="fine flow-note">🌊 Sin límite: te pregunto cada 50 minutos si sigues. Cuando quieras, toca «Terminar».</p>
+          ) : (
           <div className="cycle-dots" aria-label={`Sesión ${Math.min(dots, t.cycle + (t.mode === 'work' ? 1 : 0))} de ${dots} antes de la pausa larga`}>
             {Array.from({ length: dots }, (_, i) => (
               <i key={i} className={i < t.cycle ? 'done' : i === t.cycle && t.mode === 'work' ? 'now' : ''} />
             ))}
           </div>
+          )}
         </div>
 
         <div className="controls">
@@ -114,17 +119,23 @@ export function FocusScreen({ state, today, active }: { state: AppState; today: 
             <Icon name={running ? 'pause' : 'play'} />
             {running ? 'Pausa' : idle ? 'Inicio' : 'Seguir'}
           </button>
-          <button type="button" className="round-btn" aria-label="Saltar a lo siguiente (S)" title="Saltar (S)" onClick={() => timer.skip()}>
-            <Icon name="skip" />
-          </button>
+          {flow ? (
+            <button type="button" className="round-btn" aria-label="Terminar y guardar (S)" title="Terminar y guardar (S)" disabled={ran < 60_000} onClick={() => timer.skip()}>
+              <Icon name="check" />
+            </button>
+          ) : (
+            <button type="button" className="round-btn" aria-label="Saltar a lo siguiente (S)" title="Saltar (S)" onClick={() => timer.skip()}>
+              <Icon name="skip" />
+            </button>
+          )}
         </div>
 
         <p className="today-line">
           <Icon name="chart" size={16} /> Hoy: {done} {done === 1 ? 'completada' : 'completadas'} · {hm(todayMin)} de concentración · meta {Math.min(100, Math.round((todayMin / goal) * 100))} %
         </p>
 
-        {t.mode !== 'work' && <p className="pause-tip">{tip}</p>}
-        {running && t.mode === 'work' && t.strict && <p className="strict-note">🔒 Estricto: si sales más de 10 s, tu arbolito se seca.</p>}
+        {!isFocus(t.mode) && <p className="pause-tip">{tip}</p>}
+        {running && isFocus(t.mode) && t.strict && <p className="strict-note">🔒 Estricto: si sales más de 10 s, tu arbolito se seca.</p>}
 
         <button type="button" className="icon-btn full-btn" aria-label={full ? 'Salir de pantalla completa (F)' : 'Pantalla completa (F)'} title="Pantalla completa (F)" onClick={toggleFull}>
           <Icon name={full ? 'x' : 'maximize'} size={20} />
@@ -243,6 +254,17 @@ export function FocusScreen({ state, today, active }: { state: AppState; today: 
           </button>
           <button type="button" className="btn primary" onClick={() => timer.stillHere(true)}>
             Sí, seguir
+          </button>
+        </div>
+      </SimpleDialog>
+      <SimpleDialog open={flowAsking(t)} title="¿Sigues en Flow? 🌊">
+        <p className="dlg-body">Llevas {hm(Math.floor(ran / 60_000))}. Si no respondes en 2 minutos, se pausa y ese rato no cuenta.</p>
+        <div className="dlg-actions">
+          <button type="button" className="btn" onClick={() => timer.skip()}>
+            Terminar y guardar
+          </button>
+          <button type="button" className="btn primary" onClick={() => timer.flowContinue()}>
+            Sigo 💪
           </button>
         </div>
       </SimpleDialog>

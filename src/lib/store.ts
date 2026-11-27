@@ -7,9 +7,10 @@ import { useSyncExternalStore } from 'react';
 import { createStore, get, set as idbSet, type UseStore } from 'idb-keyval';
 import { defaultSettings } from './config';
 import { decryptJSON, encryptJSON } from './crypto';
-import { appDay } from './dates';
+import { appDay, type ISODate } from './dates';
 import { newId, sanitizeState, sanitizeTimer } from './sanitize';
-import type { AppState, Session, Settings, Subject, TimerState } from './types';
+import { hasReview } from './engine';
+import type { AppState, Exam, Review, Session, Settings, Subject, TimerState } from './types';
 
 export type Phase = 'loading' | 'ready';
 
@@ -197,6 +198,13 @@ export function replaceState(next: AppState) {
 
 let lastDeleted: Session | null = null;
 
+/** Un tema terminado (✓) se agenda para repasar (si está activado y no estaba ya). */
+function withReview(st: AppState, s: Session): AppState {
+  if (!st.settings.autoReviews || !s.done || !s.topic || s.withered || hasReview(st, s.topic, s.subjectId)) return st;
+  const r: Review = { id: newId(), topic: s.topic, learnedOn: s.date, done: 0, ...(s.subjectId ? { subjectId: s.subjectId } : {}) };
+  return { ...st, reviews: [...(st.reviews ?? []), r] };
+}
+
 export const actions = {
   updateSettings(patch: Partial<Settings>) {
     update((s) => ({ ...s, settings: { ...s.settings, ...patch } }));
@@ -219,12 +227,14 @@ export const actions = {
 
   addSession(x: Omit<Session, 'id'>): string {
     const id = newId();
-    update((s) => ({ ...s, sessions: [...s.sessions, { ...x, id }] }));
+    update((s) => withReview({ ...s, sessions: [...s.sessions, { ...x, id }] }, { ...x, id }));
     return id;
   },
   /** Corregir: los minutos que de verdad estudiaste, el tema, la materia, si lo terminaste. */
   updateSession(id: string, patch: Partial<Pick<Session, 'minutes' | 'topic' | 'subjectId' | 'done' | 'withered'>>) {
-    update((s) => ({
+    update((s) => {
+      let changed: Session | null = null;
+      const out = {
       ...s,
       sessions: s.sessions.map((x) => {
         if (x.id !== id) return x;
@@ -234,9 +244,12 @@ export const actions = {
         if (!next.subjectId) delete next.subjectId;
         if (!next.done) delete next.done;
         if (!next.withered) delete next.withered;
+        if (next.done && !x.done) changed = next;
         return next;
       }),
-    }));
+      };
+      return changed ? withReview(out, changed) : out;
+    });
   },
   deleteSession(id: string) {
     update((s) => {
@@ -244,6 +257,33 @@ export const actions = {
       return { ...s, sessions: s.sessions.filter((x) => x.id !== id) };
     });
   },
+  // ----- Exámenes -----
+  addExam(e: Omit<Exam, 'id'>) {
+    update((s) => ({ ...s, exams: [...(s.exams ?? []), { ...e, id: newId() }] }));
+  },
+  updateExam(id: string, patch: Partial<Omit<Exam, 'id'>>) {
+    update((s) => ({ ...s, exams: (s.exams ?? []).map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
+  },
+  deleteExam(id: string) {
+    update((s) => ({ ...s, exams: (s.exams ?? []).filter((x) => x.id !== id) }));
+  },
+
+  // ----- Repasos -----
+  addReview(topic: string, learnedOn: ISODate, subjectId?: string) {
+    update((s) => ({ ...s, reviews: [...(s.reviews ?? []), { id: newId(), topic: topic.trim().slice(0, 120), learnedOn, done: 0, ...(subjectId ? { subjectId } : {}) }] }));
+  },
+  /** Hiciste el repaso que tocaba. */
+  reviewed(id: string, day: ISODate) {
+    update((s) => ({ ...s, reviews: (s.reviews ?? []).map((r) => (r.id === id ? { ...r, done: Math.min(4, r.done + 1), lastDoneOn: day } : r)) }));
+  },
+  /** Volver un paso atrás (por si tocaste «Repasado» sin querer). */
+  unreview(id: string) {
+    update((s) => ({ ...s, reviews: (s.reviews ?? []).map((r) => (r.id === id ? { ...r, done: Math.max(0, r.done - 1) } : r)) }));
+  },
+  deleteReview(id: string) {
+    update((s) => ({ ...s, reviews: (s.reviews ?? []).filter((r) => r.id !== id) }));
+  },
+
   undoDelete(): boolean {
     const d = lastDeleted;
     lastDeleted = null;

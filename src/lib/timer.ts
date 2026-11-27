@@ -7,7 +7,7 @@ import { cancelAlarm, keepAlive, planAlarm, ringNow, setAmbient, stopAmbient, un
 import { MODE_LABEL } from './config';
 import { appDay } from './dates';
 import { keepScreenOn, systemNotify, vibrate } from './device';
-import { afterFinish, AUTO_CHAIN_LIMIT, elapsedMs, freshTimer, modeMinutes, remainingMs, STRICT_AWAY_MS, treeOf, minutesOn, hm } from './engine';
+import { afterFinish, AUTO_CHAIN_LIMIT, elapsedMs, FLOW_ANSWER_MS, FLOW_CHECK_MS, flowCheckDue, freshTimer, hm, isFocus, minutesOn, modeMinutes, remainingMs, STRICT_AWAY_MS, treeOf } from './engine';
 import { toast } from './feedback';
 import { actions, getState, loadTimer, saveTimer } from './store';
 import type { Mode, Settings, TimerState } from './types';
@@ -30,6 +30,9 @@ interface View {
   /** «¿Sigues ahí?»: la siguiente sesión no empieza sola hasta que respondas. */
   ask: boolean;
 }
+
+/** Modo Flow: el reloj espera tu «sigo» (cada 50 min). */
+export const flowAsking = (t: TimerState | null): boolean => Boolean(t?.flowAskSince);
 
 let view: View = { t: null, now: Date.now(), finished: null, ask: false };
 const listeners = new Set<() => void>();
@@ -71,16 +74,18 @@ function title() {
   document.title = `${t.runningSince === null ? '⏸ ' : ''}${mm}:${ss} · ${MODE_LABEL[t.mode]} — Focus Flow`;
 }
 
-const isAutoNext = (mode: Mode, s: Settings) => (mode === 'work' ? s.autoBreaks : s.autoWork);
+const isAutoNext = (mode: Mode, s: Settings) => (mode === 'flow' ? false : mode === 'work' ? s.autoBreaks : s.autoWork);
+const alarmOf = (mode: Mode, s: Settings) => (isFocus(mode) ? s.alarm : s.alarmBreak);
 
 /** Lo que pasa mientras el reloj corre: alarma programada, sonido de fondo, pantalla encendida. */
 function engage(t: TimerState) {
   const s = settings();
   if (!s || t.runningSince === null) return;
   const end = t.runningSince + (t.durationMs - t.elapsedMs);
-  planAlarm(end, s.alarm, s.volume, s.repeatAlarm && !isAutoNext(t.mode, s));
+  if (t.mode === 'flow') cancelAlarm();
+  else planAlarm(end, alarmOf(t.mode, s), s.volume, s.repeatAlarm && !isAutoNext(t.mode, s));
   keepAlive(true);
-  if (t.mode === 'work' || s.ambientInBreaks) setAmbient(s.ambient, s.ambientVolume);
+  if (isFocus(t.mode) || s.ambientInBreaks) setAmbient(s.ambient, s.ambientVolume);
   else stopAmbient();
   if (s.keepAwake) void keepScreenOn(true);
   clearInterval(ticker);
@@ -99,7 +104,22 @@ function disengage(keepRinging = false) {
 function tick() {
   const t = view.t;
   if (!t || t.runningSince === null) return;
-  if (remainingMs(t, Date.now()) <= 0) complete();
+  const now = Date.now();
+  if (t.mode === 'flow') {
+    if (t.flowAskSince && now - t.flowAskSince > FLOW_ANSWER_MS) {
+      flowTimeout();
+      return;
+    }
+    if (!t.flowAskSince && flowCheckDue(t, now)) {
+      const s = settings();
+      if (s) ringNow('cristal', s.volume * 0.8, false);
+      if (s?.vibrate) vibrate([200, 100, 200]);
+      if (s?.notify) void systemNotify('¿Sigues en Flow? 🌊', `Llevas ${hm(Math.floor(elapsedMs(t, now) / 60_000))}. Toca «Sigo» para seguir contando.`);
+      setT({ ...t, flowAskSince: now });
+      return;
+    }
+  }
+  if (remainingMs(t, now) <= 0) complete();
   else {
     emit({});
     title();
@@ -116,7 +136,8 @@ export async function initTimer(): Promise<void> {
   emit({ t });
   if (t.runningSince !== null) {
     // Volviste (o se recargó la página) con el reloj corriendo.
-    if (t.mode === 'work' && t.strict && t.awaySince && Date.now() - t.awaySince > STRICT_AWAY_MS) wither();
+    if (isFocus(t.mode) && t.strict && t.awaySince && Date.now() - t.awaySince > STRICT_AWAY_MS) wither();
+    else if (t.mode === 'flow' && t.flowAskSince && Date.now() - t.flowAskSince > FLOW_ANSWER_MS) flowTimeout();
     else if (remainingMs(t, Date.now()) <= 0) complete(true);
     else engage(t);
   }
@@ -143,7 +164,7 @@ function start(auto = false, chain = 0) {
     ...t,
     runningSince: now,
     autoChain: auto ? chain : 0,
-    ...(t.mode === 'work' && !t.startedAt ? { startedAt: new Date(now).toISOString() } : {}),
+    ...(isFocus(t.mode) && !t.startedAt ? { startedAt: new Date(now).toISOString() } : {}),
   };
   delete next.awaySince;
   setT(next, { ask: false, ...(auto ? {} : { finished: null }) });
@@ -155,6 +176,11 @@ function pause() {
   if (!t || t.runningSince === null) return;
   const next: TimerState = { ...t, elapsedMs: elapsedMs(t, Date.now()), runningSince: null, autoChain: 0 };
   delete next.awaySince;
+  if (next.flowAskSince) {
+    // Pausar cuenta como «estoy aquí».
+    delete next.flowAskSince;
+    next.flowChecks = (t.flowChecks ?? 0) + 1;
+  }
   disengage();
   setT(next);
 }
@@ -186,7 +212,7 @@ function complete(silentBecauseLate = false) {
   const s = settings();
   const t = view.t;
   if (!s || !t) return;
-  if (t.mode === 'work' && t.strict && t.awaySince && Date.now() - t.awaySince > STRICT_AWAY_MS) {
+  if (isFocus(t.mode) && t.strict && t.awaySince && Date.now() - t.awaySince > STRICT_AWAY_MS) {
     wither();
     return;
   }
@@ -195,25 +221,25 @@ function complete(silentBecauseLate = false) {
   const auto = isAutoNext(t.mode, s);
   let sessionId: string | undefined;
   let minutes: number | undefined;
-  if (t.mode === 'work') {
+  if (isFocus(t.mode)) {
     minutes = t.durationMs / 60_000;
     sessionId = record(t, minutes);
   }
-  const done = Boolean(t.mode === 'work' && s.autoCheck);
+  const done = Boolean(isFocus(t.mode) && s.autoCheck);
   disengage(true);
   // La alarma ya estaba programada para este segundo; si no (página dormida), suena ahora.
-  if (!silentBecauseLate || Date.now() - end < 5 * 60_000) ringNow(s.alarm, s.volume, s.repeatAlarm && !auto, end);
+  if (!silentBecauseLate || Date.now() - end < 5 * 60_000) ringNow(alarmOf(t.mode, s), s.volume, s.repeatAlarm && !auto, end);
   if (s.vibrate) vibrate([500, 200, 500, 200, 500]);
   const today = appDay();
   const st = getState();
   if (s.notify) {
-    if (t.mode === 'work') {
+    if (isFocus(t.mode)) {
       const tree = st ? treeOf(minutesOn(st, today)) : null;
       void systemNotify('¡Terminó tu sesión! 🌱', `+${hm(minutes ?? 0)}${tree ? ` · Tu arbolito: ${tree.label}` : ''}. Ahora: ${MODE_LABEL[nx.mode]} (${modeMinutes(s, nx.mode)} min).`);
     } else void systemNotify('¡Se acabó la pausa! 📚', `A estudiar: ${s.work} min.`);
   }
   const fresh = freshTimer(s, nx.mode, nx.cycle, carry(t, done));
-  const finished: Finished = { kind: t.mode === 'work' ? 'work' : 'break', mode: t.mode, nextMode: nx.mode, ...(sessionId ? { sessionId } : {}), ...(minutes ? { minutes } : {}), ...(t.topic ? { topic: t.topic } : {}) };
+  const finished: Finished = { kind: isFocus(t.mode) ? 'work' : 'break', mode: t.mode, nextMode: nx.mode, ...(sessionId ? { sessionId } : {}), ...(minutes ? { minutes } : {}), ...(t.topic ? { topic: t.topic } : {}) };
   const chain = t.autoChain + 1;
   if (auto && !(nx.mode === 'work' && chain > AUTO_CHAIN_LIMIT)) {
     setT(fresh, { finished: null });
@@ -249,7 +275,7 @@ export const timer = {
     const s = settings();
     const t = view.t;
     if (!s || !t) return;
-    if (save && t.mode === 'work') record(t, Math.floor(elapsedMs(t, Date.now()) / 60_000));
+    if (save && isFocus(t.mode)) record(t, Math.floor(elapsedMs(t, Date.now()) / 60_000));
     disengage();
     setT(freshTimer(s, t.mode, t.cycle, carry(t, false)), { finished: null, ask: false });
   },
@@ -259,6 +285,15 @@ export const timer = {
     const t = view.t;
     if (!s || !t) return;
     let next = afterFinish(t, s);
+    if (t.mode === 'flow') {
+      // Terminar Flow: lo que llevas se guarda y queda listo para otra vuelta.
+      const m = Math.floor(elapsedMs(t, Date.now()) / 60_000);
+      if (m >= 1) record(t, m);
+      disengage();
+      setT(freshTimer(s, 'flow', t.cycle, carry(t, false)), { finished: null, ask: false });
+      if (m >= 1) toast(`🌊 Flow guardado: +${hm(m)} 🌱`, 'reward');
+      return;
+    }
     if (t.mode === 'work') {
       const m = Math.floor(elapsedMs(t, Date.now()) / 60_000);
       if (m >= 1) record(t, m);
@@ -312,12 +347,12 @@ export const timer = {
     const s = settings();
     if (!t || !s) return;
     if (!visible) {
-      if (t.runningSince !== null && t.mode === 'work' && t.strict && !t.awaySince) setT({ ...t, awaySince: Date.now() });
+      if (t.runningSince !== null && isFocus(t.mode) && t.strict && !t.awaySince) setT({ ...t, awaySince: Date.now() });
       return;
     }
     if (t.runningSince === null) return;
     if (t.awaySince) {
-      if (Date.now() - t.awaySince > STRICT_AWAY_MS && t.mode === 'work' && t.strict) {
+      if (Date.now() - t.awaySince > STRICT_AWAY_MS && isFocus(t.mode) && t.strict) {
         wither();
         return;
       }
@@ -333,7 +368,29 @@ export const timer = {
     const t = view.t;
     const s = settings();
     if (!t || !s || t.runningSince === null) return;
-    if (t.mode === 'work' || s.ambientInBreaks) setAmbient(s.ambient, s.ambientVolume);
+    if (isFocus(t.mode) || s.ambientInBreaks) setAmbient(s.ambient, s.ambientVolume);
     else stopAmbient();
   },
+  /** Modo Flow: «Sigo» (cuenta otros 50 min). */
+  flowContinue() {
+    const t = view.t;
+    if (!t) return;
+    cancelAlarm();
+    const next: TimerState = { ...t, flowChecks: (t.flowChecks ?? 0) + 1 };
+    delete next.flowAskSince;
+    setT(next);
+  },
 };
+
+/** Modo Flow: no respondiste en 2 min → se pausa justo en el aviso (lo de después no cuenta). */
+function flowTimeout() {
+  const t = view.t;
+  if (!t || t.runningSince === null) return;
+  const at = ((t.flowChecks ?? 0) + 1) * FLOW_CHECK_MS;
+  const next: TimerState = { ...t, runningSince: null, elapsedMs: Math.min(at, elapsedMs(t, Date.now())), flowChecks: (t.flowChecks ?? 0) + 1 };
+  delete next.flowAskSince;
+  delete next.awaySince;
+  disengage();
+  setT(next);
+  toast('Flow en pausa: no respondiste. El rato sin respuesta no cuenta.', 'neutral');
+}

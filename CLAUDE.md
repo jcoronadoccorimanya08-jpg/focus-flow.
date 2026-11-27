@@ -6,7 +6,7 @@ PWA de estudio (Pomodoro) para usar en la laptop (Windows, instalada desde Chrom
 
 - **El repositorio y el sitio son públicos.** Nunca pongas en el código, commits o issues datos de la persona: sus materias, temas, horarios, nombre ni respaldos.
 - Las apps comparten el mismo sitio (mismo origen): las llaves empiezan con `focusflow.` y la base IndexedDB es `focusflow-v1`. Nunca leas ni borres llaves de otra app.
-- Datos **solo cifrados** (`src/lib/store.ts`): AES-GCM con una llave al azar del dispositivo, no extraíble, guardada en IndexedDB. Sin patrón (pedido: que abra al instante). Sin cifrar solo el tema (`focusflow.theme`), el aviso de instalación y los metadatos de sincronización.
+- Datos **solo cifrados** (`src/lib/store.ts`): AES-GCM con una llave al azar del dispositivo, no extraíble, guardada en IndexedDB. Sin patrón (pedido: que abra al instante). Sin cifrar solo el tema (`focusflow.theme`), el aviso de instalación, los metadatos de sincronización y, para Val Q, `focusflow.dias` (solo números).
 - Sin analítica ni librerías externas: la única conexión a internet es la sincronización cifrada (`src/lib/sync.ts`, `src/lib/syncSetup.ts`, Supabase `atusufrroqtbbuffzjrw`, funciones `put_blob`/`get_blob`; llave publishable en el código, la secreta nunca). Un dispositivo recién vinculado nunca pisa la nube; si los dos cambiaron, se juntan (`src/lib/merge.ts`).
 - Los sonidos (alarma y fondo) se generan con Web Audio (`src/lib/audio.ts`): sin archivos ni internet.
 
@@ -22,6 +22,12 @@ PWA de estudio (Pomodoro) para usar en la laptop (Windows, instalada desde Chrom
 - **Meta diaria** = `dailyGoal` sesiones × minutos de trabajo. Racha = días seguidos con la meta; hoy sin cumplir no corta.
 - **Estadísticas** (`src/lib/engine.ts`): totales, promedio, % de días con meta, mejor día, comparación con la semana pasada, calendario de calor (18 semanas), por día de la semana, por hora, por materia y temas.
 - **Alarma** fuerte, programada en el reloj del audio para el segundo exacto; se repite hasta 2 min o hasta «Listo». Aviso del sistema y vibración opcionales. Mientras corre, un murmullo casi inaudible evita que el navegador duerma la página.
+- **Modo Flow** (`mode: 'flow'`): cronómetro sin límite (tope 6 h). Cada 50 min (`FLOW_CHECK_MS`) pregunta «¿Sigues?»; si no respondes en 2 min (`FLOW_ANSWER_MS`) se pausa justo en el aviso y ese rato no cuenta.
+- **Plan** (pestaña): repaso espaciado (`REVIEW_DAYS` 1, 3, 7, 15; un tema marcado ✓ se agenda solo si `autoReviews`) y exámenes (`examStatus`: cuenta regresiva, horas meta, cuánto toca por día desde hoy hasta el día antes).
+- **Bosque**: calendario (un árbol por día) o paisaje (`ForestScene`: cada fila es una semana; se guarda como PNG con colores fijos `DAY_FILLS`).
+- **Alarmas** (`audio.ts`): despertador de campanilla, campanas, marimba, cristal, cuenco, pajaritos y bip; una para el fin del estudio (`alarm`) y otra para el fin de la pausa (`alarmBreak`), con reverberación generada. Fondo: lluvia, tormenta, río, olas, fogata, bosque, noche, viento y ruido suave.
+- **Widget de Rachas** (`src/lib/widget.ts`, app `focusflow`): arbolito de hoy, minutos y meta, racha, la semana, repasos pendientes y próximo examen.
+- **Val Q** (`focusflow.dias`, solo números en este teléfono: minutos por día y si cumpliste la meta): Val Q marca solo el «Bloque profundo» con 25 min o más.
 - Atajos (laptop): Espacio, R, S, F. Pantalla completa y pantalla siempre encendida (Wake Lock).
 - Botones de 48 px o más.
 

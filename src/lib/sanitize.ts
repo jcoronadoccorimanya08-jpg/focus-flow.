@@ -4,7 +4,7 @@
  */
 import { defaultSettings } from './config';
 import { isValidISODate, todayISO } from './dates';
-import type { AlarmSound, Ambient, AppState, FlipStyle, Layout, Mode, Session, Settings, Subject, ThemeName, TimerState } from './types';
+import type { AlarmSound, Ambient, AppState, Exam, Review, FlipStyle, Layout, Mode, Session, Settings, Subject, ThemeName, TimerState } from './types';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -21,9 +21,11 @@ export const newId = (): string => Math.random().toString(36).slice(2, 10) + Dat
 const THEMES: ThemeName[] = ['oscuro', 'luz', 'medianoche', 'arena'];
 const FLIPS: FlipStyle[] = ['simple', 'estandar', 'pro'];
 const LAYOUTS: Layout[] = ['auto', 'horizontal', 'vertical'];
-const ALARMS: AlarmSound[] = ['alarma', 'campana', 'digital', 'suave'];
-const AMBIENTS: Ambient[] = ['off', 'rio', 'fogata', 'lluvia', 'olas', 'viento', 'marron'];
-const MODES: Mode[] = ['work', 'short', 'long'];
+const ALARMS: AlarmSound[] = ['despertador', 'marimba', 'campanas', 'cristal', 'cuenco', 'pajaros', 'digital'];
+/** Nombres de la 1.0. */
+const OLD_ALARM: Record<string, AlarmSound> = { alarma: 'despertador', campana: 'campanas', suave: 'marimba' };
+const AMBIENTS: Ambient[] = ['off', 'rio', 'lluvia', 'tormenta', 'fogata', 'olas', 'viento', 'bosque', 'noche', 'marron'];
+const MODES: Mode[] = ['work', 'short', 'long', 'flow'];
 
 export function sanitizeSettings(v: unknown): Settings {
   const o = isObj(v) ? v : {};
@@ -43,7 +45,8 @@ export function sanitizeSettings(v: unknown): Settings {
     flip: oneOf(o.flip, FLIPS, d.flip),
     layout: oneOf(o.layout, LAYOUTS, d.layout),
     size: int(o.size, 70, 150, d.size),
-    alarm: oneOf(o.alarm, ALARMS, d.alarm),
+    alarm: oneOf(OLD_ALARM[String(o.alarm)] ?? o.alarm, ALARMS, d.alarm),
+    alarmBreak: oneOf(o.alarmBreak, ALARMS, d.alarmBreak),
     volume: num(o.volume, 0, 1, d.volume),
     repeatAlarm: bool(o.repeatAlarm, d.repeatAlarm),
     vibrate: bool(o.vibrate, d.vibrate),
@@ -52,6 +55,7 @@ export function sanitizeSettings(v: unknown): Settings {
     ambientVolume: num(o.ambientVolume, 0, 1, d.ambientVolume),
     ambientInBreaks: bool(o.ambientInBreaks, d.ambientInBreaks),
     keepAwake: bool(o.keepAwake, d.keepAwake),
+    autoReviews: bool(o.autoReviews, d.autoReviews),
   };
   if (str(o.lastSubjectId, 40)) s.lastSubjectId = str(o.lastSubjectId, 40);
   if (typeof o.syncCode === 'string' && /^[a-z0-9-]{16,120}$/.test(o.syncCode)) s.syncCode = o.syncCode;
@@ -91,9 +95,48 @@ export function sanitizeSessions(v: unknown): Session[] {
   return out;
 }
 
+function sanitizeExams(v: unknown): Exam[] {
+  const out: Exam[] = [];
+  for (const x of arr(v).slice(0, 50)) {
+    if (!isObj(x) || !str(x.name, 60) || !isValidISODate(x.date)) continue;
+    out.push({
+      id: str(x.id, 40) || newId(),
+      name: str(x.name, 60),
+      date: x.date,
+      ...(str(x.subjectId, 40) ? { subjectId: str(x.subjectId, 40) } : {}),
+      goalHours: num(x.goalHours, 1, 500, 10),
+      since: isValidISODate(x.since) ? x.since : todayISO(),
+    });
+  }
+  return out;
+}
+
+function sanitizeReviews(v: unknown): Review[] {
+  const out: Review[] = [];
+  for (const x of arr(v).slice(0, 1000)) {
+    if (!isObj(x) || !str(x.topic, 120) || !isValidISODate(x.learnedOn)) continue;
+    out.push({
+      id: str(x.id, 40) || newId(),
+      topic: str(x.topic, 120),
+      ...(str(x.subjectId, 40) ? { subjectId: str(x.subjectId, 40) } : {}),
+      learnedOn: x.learnedOn,
+      done: int(x.done, 0, 4, 0),
+      ...(isValidISODate(x.lastDoneOn) ? { lastDoneOn: x.lastDoneOn } : {}),
+    });
+  }
+  return out;
+}
+
 export function sanitizeState(v: unknown): AppState | null {
   if (!isObj(v) || v.schema !== 1) return null;
-  return { schema: 1, settings: sanitizeSettings(v.settings), subjects: sanitizeSubjects(v.subjects), sessions: sanitizeSessions(v.sessions) };
+  return {
+    schema: 1,
+    settings: sanitizeSettings(v.settings),
+    subjects: sanitizeSubjects(v.subjects),
+    sessions: sanitizeSessions(v.sessions),
+    exams: sanitizeExams(v.exams),
+    reviews: sanitizeReviews(v.reviews),
+  };
 }
 
 export function sanitizeTimer(v: unknown, s: Settings): TimerState | null {
@@ -112,5 +155,7 @@ export function sanitizeTimer(v: unknown, s: Settings): TimerState | null {
   if (str(v.topic, 120)) t.topic = str(v.topic, 120);
   if (stamp(v.startedAt)) t.startedAt = stamp(v.startedAt);
   if (typeof v.awaySince === 'number' && Number.isFinite(v.awaySince)) t.awaySince = v.awaySince;
+  if (typeof v.flowChecks === 'number') t.flowChecks = int(v.flowChecks, 0, 50, 0);
+  if (typeof v.flowAskSince === 'number' && Number.isFinite(v.flowAskSince)) t.flowAskSince = v.flowAskSince;
   return t;
 }
