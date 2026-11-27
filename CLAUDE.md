@@ -1,0 +1,34 @@
+# Focus Flow — guía para Claude
+
+PWA de estudio (Pomodoro) para usar en la laptop (Windows, instalada desde Chrome o Edge), el celular y la tablet. Reloj con números que voltean, un arbolito por día que crece con los minutos de estudio, estadísticas, materias, sonidos y sincronización cifrada. Independiente de las otras apps: no compartas código en tiempo de ejecución ni datos.
+
+## Privacidad: reglas que no se rompen
+
+- **El repositorio y el sitio son públicos.** Nunca pongas en el código, commits o issues datos de la persona: sus materias, temas, horarios, nombre ni respaldos.
+- Las apps comparten el mismo sitio (mismo origen): las llaves empiezan con `focusflow.` y la base IndexedDB es `focusflow-v1`. Nunca leas ni borres llaves de otra app.
+- Datos **solo cifrados** (`src/lib/store.ts`): AES-GCM con una llave al azar del dispositivo, no extraíble, guardada en IndexedDB. Sin patrón (pedido: que abra al instante). Sin cifrar solo el tema (`focusflow.theme`), el aviso de instalación y los metadatos de sincronización.
+- Sin analítica ni librerías externas: la única conexión a internet es la sincronización cifrada (`src/lib/sync.ts`, `src/lib/syncSetup.ts`, Supabase `atusufrroqtbbuffzjrw`, funciones `put_blob`/`get_blob`; llave publishable en el código, la secreta nunca). Un dispositivo recién vinculado nunca pisa la nube; si los dos cambiaron, se juntan (`src/lib/merge.ts`).
+- Los sonidos (alarma y fondo) se generan con Web Audio (`src/lib/audio.ts`): sin archivos ni internet.
+
+## Reglas del producto
+
+- Español de Bolivia, directo, cálido y **sin culpa**.
+- **El día cambia a las 00:00** de La Paz (`appDay`). Una sesión cuenta para el día en que empezó.
+- **Pomodoro** (`src/lib/timer.ts`): trabajo, breve pausa y pausa larga (cada `untilLong` sesiones). El reloj corre con la hora real (`runningSince` + `elapsedMs`), así no se atrasa con la pantalla apagada y sobrevive a recargar la página. Preajustes 25-5-15, 15-3-9, 50-10-30.
+- **Libre o estricto** por sesión: en estricto, más de 10 s fuera de la app (`STRICT_AWAY_MS`) seca el arbolito; los minutos quedan anotados como `withered` y se pueden «salvar».
+- **¿Sigues ahí?**: con inicio automático, después de 2 vueltas seguidas sin que toques nada (`AUTO_CHAIN_LIMIT`), la siguiente sesión de trabajo no empieza sola.
+- **Corregir**: en Bosque → día, cada sesión se corrige (minutos reales, materia, tema, ✓) o se borra; también se agregan sesiones a mano.
+- **Arbolito del día** (`treeOf`): semilla → tronco (25 min) → ramas (50) → hojas (60) → flores (2 h) → frutos (3 h). Dibujo propio en `src/components/TreeArt.tsx`.
+- **Meta diaria** = `dailyGoal` sesiones × minutos de trabajo. Racha = días seguidos con la meta; hoy sin cumplir no corta.
+- **Estadísticas** (`src/lib/engine.ts`): totales, promedio, % de días con meta, mejor día, comparación con la semana pasada, calendario de calor (18 semanas), por día de la semana, por hora, por materia y temas.
+- **Alarma** fuerte, programada en el reloj del audio para el segundo exacto; se repite hasta 2 min o hasta «Listo». Aviso del sistema y vibración opcionales. Mientras corre, un murmullo casi inaudible evita que el navegador duerma la página.
+- Atajos (laptop): Espacio, R, S, F. Pantalla completa y pantalla siempre encendida (Wake Lock).
+- Botones de 48 px o más.
+
+## Reglas técnicas
+
+- Fechas siempre en `America/La_Paz` (`src/lib/dates.ts`).
+- Reglas en `src/lib/engine.ts`, funciones puras con pruebas en `tests/`.
+- Estado `schema: 1` validado en `src/lib/sanitize.ts`. Si cambias el formato, sube `schema` y migra. Nunca pierdas una sesión.
+- Estilos con los tokens de `src/styles/app.css` (temas `oscuro`, `luz`, `medianoche`, `arena`).
+- Antes de entregar: `npm run check`. Se publica copiando el build (`npx vite build --outDir ../jcoronadoccorimanya08-jpg.github.io/focus-flow --emptyOutDir`) a la carpeta `focus-flow/` del repositorio del sitio raíz.

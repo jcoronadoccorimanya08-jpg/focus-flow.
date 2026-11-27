@@ -1,0 +1,22 @@
+# Archivos personales: nunca al repositorio
+*.log
+*.respaldo.json
+*.respaldo.txt
+*config*.privado.json
+*configuracion*.json
+*configuracion*.txt
+*inicio*.json
+*inicio*.txt
+.DS_Store
+bitacora-*.json
+bitacora-*.txt
+dev-dist/
+dist/
+focusflow-*.json
+focusflow-*.txt
+midiario-*.json
+midiario-*.txt
+node_modules
+node_modules/
+playwright-report/
+test-results/

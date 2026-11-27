@@ -1,0 +1,94 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const START = new Date('2026-11-27T20:00:00-04:00');
+
+async function open(page: Page) {
+  await page.clock.install({ time: START });
+  await page.goto('./');
+  await expect(page.locator('.flip-clock')).toBeVisible();
+}
+
+async function setHidden(page: Page, hidden: boolean) {
+  await page.evaluate((h) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (h ? 'hidden' : 'visible') });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+}
+
+test('una sesión de 25 min: alarma, arbolito, bosque y corregir los minutos', async ({ page }) => {
+  await open(page);
+  await expect(page.getByRole('timer')).toHaveAttribute('aria-label', /faltan 25 minutos/);
+  await page.getByLabel('¿Qué vas a estudiar?').fill('Huesos del cráneo');
+  await page.getByRole('button', { name: 'Inicio' }).click();
+  await page.clock.runFor(10 * 60_000);
+  await expect(page.getByRole('timer')).toHaveAttribute('aria-label', /faltan 15 minutos/);
+  await page.clock.runFor(15 * 60_000 + 1000);
+  const dlg = page.locator('dialog[open]');
+  await expect(dlg).toContainText('¡Sesión completada!');
+  await expect(dlg).toContainText('+25 min');
+  await dlg.getByLabel('Terminé «Huesos del cráneo»').check();
+  await dlg.getByRole('button', { name: 'Listo' }).click();
+  await expect(page.getByRole('radio', { name: /Breve pausa/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('.today-line')).toContainText('1 completada · 25 min');
+  await expect(page.locator('.tree-card')).toContainText('Brota el tronco');
+
+  // En el bosque: corregir la sesión (me olvidé el reloj) a 10 min.
+  await page.locator('.nav').getByRole('button', { name: 'Bosque' }).click();
+  await page.getByRole('button', { name: /viernes 27 de noviembre/ }).click();
+  const sheet = page.locator('dialog[open]');
+  await expect(sheet).toContainText('Huesos del cráneo');
+  await sheet.getByRole('button', { name: 'Corregir' }).click();
+  await sheet.getByLabel('Minutos que de verdad estudiaste').fill('10');
+  await sheet.getByRole('button', { name: 'Guardar' }).click();
+  await expect(sheet).toContainText('10 min');
+  await expect(sheet).toContainText('corregida');
+  await page.keyboard.press('Escape');
+
+  await page.locator('.nav').getByRole('button', { name: 'Estadísticas' }).click();
+  await expect(page.locator('.tile.accent')).toContainText('10 min');
+  await expect(page.locator('.tile').filter({ hasText: 'temas terminados' })).toContainText('1');
+});
+
+test('modo estricto: salir más de 10 s seca el arbolito (y se puede salvar)', async ({ page }) => {
+  await open(page);
+  await page.getByRole('radio', { name: '🔒 Estricto' }).click();
+  await page.getByRole('button', { name: 'Inicio' }).click();
+  await page.clock.runFor(5 * 60_000);
+  await setHidden(page, true);
+  await page.clock.runFor(15_000);
+  await setHidden(page, false);
+  const dlg = page.locator('dialog[open]');
+  await expect(dlg).toContainText('Tu arbolito se secó');
+  await dlg.getByRole('button', { name: /Salvar mi arbolito/ }).click();
+  await expect(page.locator('.today-line')).toContainText('5 min');
+});
+
+test('libre: salir no seca nada; el reloj sigue aunque recargues la página', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Inicio' }).click();
+  await setHidden(page, true);
+  await page.clock.runFor(3 * 60_000);
+  await setHidden(page, false);
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('timer')).toHaveAttribute('aria-label', /faltan 21 minutos/);
+  await expect(page.getByRole('button', { name: 'Pausa' })).toBeVisible();
+});
+
+test('atajos de teclado, reiniciar guardando y ajustes (tema y preajuste)', async ({ page }) => {
+  await open(page);
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Pausa' })).toBeVisible();
+  await page.clock.runFor(4 * 60_000);
+  await page.keyboard.press('r');
+  const dlg = page.locator('dialog[open]');
+  await dlg.getByRole('button', { name: 'Guardar y reiniciar' }).click();
+  await expect(page.locator('.today-line')).toContainText('4 min');
+
+  await page.locator('.nav').getByRole('button', { name: 'Ajustes' }).click();
+  await page.getByRole('radio', { name: /Arena/ }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'arena');
+  await page.getByRole('button', { name: 'Largo (50-10-30)' }).click();
+  await page.locator('.nav').getByRole('button', { name: 'Enfoque' }).click();
+  await expect(page.getByRole('timer')).toHaveAttribute('aria-label', /faltan 50 minutos/);
+});
