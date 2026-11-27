@@ -203,10 +203,11 @@ export function FocusScreen({ state, today, active }: { state: AppState; today: 
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!newSubject.trim()) return;
+                const had = state.subjects.some((x) => x.name.trim().toLowerCase() === newSubject.trim().toLowerCase());
                 const id = actions.addSubject(newSubject, (subjects.length % 6) + 1);
                 timer.setSubject(id);
                 setNewSubject(null);
-                toast('Materia agregada.', 'success');
+                toast(had ? 'Ya la tenías: la elegí.' : 'Materia agregada.', 'success');
               }}
             >
               <input className="field" autoFocus value={newSubject} onChange={(e) => setNewSubject(e.target.value)} placeholder="Anatomía, Fisiología…" aria-label="Nombre de la materia" />

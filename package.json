@@ -1,7 +1,7 @@
 {
   "name": "focus-flow",
   "private": true,
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Focus Flow: Pomodoro para estudiar con reloj que voltea, un arbolito que crece con tus minutos, estadísticas y sonidos. PWA offline, sincronizada y cifrada.",
   "type": "module",
   "scripts": {

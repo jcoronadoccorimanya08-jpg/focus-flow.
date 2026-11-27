@@ -147,3 +147,35 @@ test('modo Flow: si no respondes en 2 min, se pausa en el aviso y ese rato no cu
   await expect(page.getByRole('button', { name: 'Seguir' })).toBeVisible();
   await expect(page.getByRole('timer')).toHaveAttribute('aria-label', /llevas 50 minutos/);
 });
+
+test('materias: no se repiten, se renombran y una repetida se junta sin perder minutos', async ({ page }) => {
+  await open(page);
+  await page.locator('.nav').getByRole('button', { name: 'Ajustes' }).click();
+  const add = async (n: string) => {
+    await page.getByLabel('Nueva materia').fill(n);
+    await page.getByRole('button', { name: 'Agregar', exact: true }).click();
+  };
+  await add('Imagenología');
+  await add('imagenologia');
+  await expect(page.locator('.row').filter({ hasText: '0 sesiones' })).toHaveCount(1);
+  await add('Imagen');
+  // Una sesión con «Imagen».
+  await page.locator('.nav').getByRole('button', { name: 'Enfoque' }).click();
+  await page.getByLabel('Materia').selectOption({ label: 'Imagen' });
+  await page.getByRole('button', { name: 'Inicio' }).click();
+  await page.clock.fastForward(25 * 60_000);
+  await page.clock.runFor(1000);
+  await page.locator('dialog[open]').getByRole('button', { name: 'Listo' }).click();
+  // Renombrarla igual que la otra: queda «repetida» y se junta.
+  await page.locator('.nav').getByRole('button', { name: 'Ajustes' }).click();
+  const row = page.locator('.row').filter({ hasText: '1 sesión' });
+  await row.getByRole('button', { name: 'Editar' }).click();
+  await page.getByLabel('Nombre', { exact: true }).fill('Imagenología');
+  await page.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await expect(page.getByText('⚠️ repetida').first()).toBeVisible();
+  await page.locator('.row').filter({ hasText: '1 sesión' }).getByRole('button', { name: 'Editar' }).click();
+  await page.getByRole('button', { name: 'Juntar con «Imagenología»' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Juntar' }).click();
+  await expect(page.locator('.row').filter({ hasText: 'Imagenología' })).toHaveCount(1);
+  await expect(page.locator('.row').filter({ hasText: 'Imagenología' })).toContainText('1 sesión');
+});

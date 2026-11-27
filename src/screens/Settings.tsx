@@ -9,7 +9,7 @@ import { canShareFiles, downloadBackupText, parseBackup, serializeBackup, shareB
 import { ALARMS, AMBIENTS, FLIPS, PRESETS, THEMES } from '../lib/config';
 import { askNotify, notifySupported } from '../lib/device';
 import { toast } from '../lib/feedback';
-import { actions, replaceState } from '../lib/store';
+import { actions, getState, replaceState } from '../lib/store';
 import { syncCardProps } from '../lib/syncSetup';
 import { timer, useTimer } from '../lib/timer';
 import type { AlarmSound, Ambient, AppState, Layout, Settings } from '../lib/types';
@@ -222,28 +222,16 @@ export function SettingsScreen({ state }: { state: AppState }) {
       <SectionTitle>Materias</SectionTitle>
       <section className="card rows">
         {state.subjects.map((x) => (
-          <div key={x.id} className="row">
-            <span className="row-txt">
-              <b className={x.archived ? 'muted' : ''}>
-                <i className={`dot s${x.color}`} aria-hidden="true" /> {x.name}
-              </b>
-            </span>
-            <div className="btn-row tight">
-              <button type="button" className="btn sm" aria-label={`Cambiar color de ${x.name}`} onClick={() => actions.updateSubject(x.id, { color: (x.color % 6) + 1 })}>
-                Color
-              </button>
-              <button type="button" className="btn sm" onClick={() => actions.updateSubject(x.id, { archived: !x.archived })}>
-                {x.archived ? 'Volver' : 'Archivar'}
-              </button>
-            </div>
-          </div>
+          <SubjectRow key={x.id} state={state} id={x.id} />
         ))}
         <form
           className="row-form pad"
           onSubmit={(e) => {
             e.preventDefault();
             if (!newSub.trim()) return;
+            const before = state.subjects.length;
             actions.addSubject(newSub, (state.subjects.length % 6) + 1);
+            if (getState()?.subjects.length === before) toast(`Ya tienes «${newSub.trim()}»: no la repetí.`, 'neutral');
             setNewSub('');
           }}
         >
@@ -252,7 +240,7 @@ export function SettingsScreen({ state }: { state: AppState }) {
             Agregar
           </button>
         </form>
-        <p className="fine pad">Archivar la esconde de la lista, pero sus horas siguen en tus estadísticas.</p>
+        <p className="fine pad">Toca «Editar» para cambiarle el nombre o el color, juntarla con otra (si la pusiste repetida) o borrarla. Archivar la esconde de la lista, pero sus horas siguen en tus estadísticas.</p>
       </section>
 
       <SectionTitle>☁️ Celular ↔ tablet ↔ laptop</SectionTitle>
@@ -342,5 +330,108 @@ export function SettingsScreen({ state }: { state: AppState }) {
         }}
       />
     </main>
+  );
+}
+
+/** Una materia: renombrar, color, archivar, juntar con otra o borrar (sin perder minutos). */
+function SubjectRow({ state, id }: { state: AppState; id: string }) {
+  const x = state.subjects.find((m) => m.id === id)!;
+  const [edit, setEdit] = useState(false);
+  const [name, setName] = useState(x.name);
+  const [into, setInto] = useState('');
+  const [ask, setAsk] = useState(false);
+  const { t } = useTimer();
+  const others = state.subjects.filter((m) => m.id !== id);
+  const count = state.sessions.filter((m) => m.subjectId === id).length;
+  const twin = others.find((m) => m.name.trim().toLowerCase() === x.name.trim().toLowerCase());
+  const target = state.subjects.find((m) => m.id === into);
+  const remove = () => {
+    actions.deleteSubject(id, into || undefined);
+    if (t?.subjectId === id) timer.setSubject(into || undefined);
+    toast(target ? `Juntada con «${target.name}».` : 'Materia borrada.', 'success');
+  };
+  if (!edit) {
+    return (
+      <div className="row">
+        <span className="row-txt">
+          <b className={x.archived ? 'muted' : ''}>
+            <i className={`dot s${x.color}`} aria-hidden="true" /> {x.name}
+            {x.archived ? ' (archivada)' : ''}
+          </b>
+          <span>
+            {count} {count === 1 ? 'sesión' : 'sesiones'}
+            {twin ? ' · ⚠️ repetida' : ''}
+          </span>
+        </span>
+        <button
+          type="button"
+          className="btn sm"
+          onClick={() => {
+            setName(x.name);
+            setInto(twin?.id ?? '');
+            setEdit(true);
+          }}
+        >
+          Editar
+        </button>
+      </div>
+    );
+  }
+  return (
+    <form
+      className="row col subj-edit"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!name.trim()) return;
+        actions.updateSubject(id, { name: name.trim().slice(0, 40) });
+        toast('Materia guardada.', 'success');
+        setEdit(false);
+      }}
+    >
+      <label className="lbl-field">
+        <span>Nombre</span>
+        <input className="field" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoFocus />
+      </label>
+      <div className="btn-row">
+        <button type="submit" className="btn primary sm" disabled={!name.trim()}>
+          Guardar
+        </button>
+        <button type="button" className="btn sm" onClick={() => actions.updateSubject(id, { color: (x.color % 6) + 1 })}>
+          <i className={`dot s${x.color}`} aria-hidden="true" /> Color
+        </button>
+        <button type="button" className="btn sm" onClick={() => actions.updateSubject(id, { archived: !x.archived })}>
+          {x.archived ? 'Volver a la lista' : 'Archivar'}
+        </button>
+        <button type="button" className="btn sm ghost" onClick={() => setEdit(false)}>
+          Cerrar
+        </button>
+      </div>
+      <div className="subj-del">
+        <label className="lbl-field">
+          <span>Borrar esta materia y pasar sus {count} {count === 1 ? 'sesión' : 'sesiones'} a…</span>
+          <select className="field" value={into} onChange={(e) => setInto(e.target.value)}>
+            <option value="">Sin materia</option>
+            {others.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+                {m.archived ? ' (archivada)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" className="btn sm danger" onClick={() => setAsk(true)}>
+          <Icon name="trash" size={16} /> {target ? `Juntar con «${target.name}»` : 'Borrar materia'}
+        </button>
+      </div>
+      <ConfirmDialog
+        open={ask}
+        onClose={() => setAsk(false)}
+        title={target ? `¿Juntar «${x.name}» con «${target.name}»?` : `¿Borrar «${x.name}»?`}
+        body={target ? `Sus ${count} sesiones, exámenes y repasos pasan a «${target.name}». No se pierde ningún minuto.` : `Sus ${count} sesiones quedan «sin materia». No se pierde ningún minuto.`}
+        confirmLabel={target ? 'Juntar' : 'Borrar'}
+        danger
+        onConfirm={remove}
+      />
+    </form>
   );
 }

@@ -1752,3 +1752,13 @@ body:has(.focus.is-full) .banner {
     justify-content: flex-end;
   }
 }
+.subj-edit {
+  gap: 10px;
+  background: var(--surface-2);
+}
+.subj-del {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}

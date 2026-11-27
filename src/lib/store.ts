@@ -9,7 +9,7 @@ import { defaultSettings } from './config';
 import { decryptJSON, encryptJSON } from './crypto';
 import { appDay, type ISODate } from './dates';
 import { newId, sanitizeState, sanitizeTimer } from './sanitize';
-import { hasReview } from './engine';
+import { hasReview, normTopic } from './engine';
 import type { AppState, Exam, Review, Session, Settings, Subject, TimerState } from './types';
 
 export type Phase = 'loading' | 'ready';
@@ -216,10 +216,45 @@ export const actions = {
     });
   },
 
+  /** Agrega una materia. Si ya tienes una con el mismo nombre, no la repite: devuelve esa. */
   addSubject(name: string, color: number): string {
+    const clean = name.trim().slice(0, 40);
+    const same = snap.state?.subjects.find((x) => normTopic(x.name) === normTopic(clean));
+    if (same) {
+      if (same.archived) update((s) => ({ ...s, subjects: s.subjects.map((x) => (x.id === same.id ? { ...x, archived: undefined } : x)) }));
+      return same.id;
+    }
     const id = newId();
-    update((s) => ({ ...s, subjects: [...s.subjects, { id, name: name.trim().slice(0, 40), color }] }));
+    update((s) => ({ ...s, subjects: [...s.subjects, { id, name: clean, color }] }));
     return id;
+  },
+  /**
+   * Borra una materia. Sus sesiones, exámenes y repasos pasan a `into` (otra materia) o quedan «sin materia».
+   * Así puedes juntar dos repetidas sin perder ni un minuto.
+   */
+  deleteSubject(id: string, into?: string) {
+    update((s) => {
+      const move = <T extends { subjectId?: string }>(x: T): T => {
+        if (x.subjectId !== id) return x;
+        const n = { ...x };
+        if (into) n.subjectId = into;
+        else delete n.subjectId;
+        return n;
+      };
+      const settings = { ...s.settings };
+      if (settings.lastSubjectId === id) {
+        if (into) settings.lastSubjectId = into;
+        else delete settings.lastSubjectId;
+      }
+      return {
+        ...s,
+        settings,
+        subjects: s.subjects.filter((x) => x.id !== id),
+        sessions: s.sessions.map(move),
+        exams: (s.exams ?? []).map(move),
+        reviews: (s.reviews ?? []).map(move),
+      };
+    });
   },
   updateSubject(id: string, patch: Partial<Omit<Subject, 'id'>>) {
     update((s) => ({ ...s, subjects: s.subjects.map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
