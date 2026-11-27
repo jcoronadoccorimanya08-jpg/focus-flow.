@@ -10,7 +10,11 @@ import type { AlarmSound, Ambient } from './types';
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
-let wet: GainNode | null = null;
+/** La «sala» (reverberación) que comparten todos los sonidos; cada sonido la usa dentro de su propio volumen. */
+let room: AudioBuffer | null = null;
+/** Mientras se programa un sonido: aquí se anotan sus partes para poder pararlas todas. */
+let collect: AudioScheduledSourceNode[] | null = null;
+const sourcesOf = new WeakMap<AudioNode, AudioScheduledSourceNode[]>();
 
 function ac(): AudioContext | null {
   if (ctx) return ctx;
@@ -28,11 +32,7 @@ function ac(): AudioContext | null {
   master = ctx.createGain();
   master.connect(comp).connect(limiter).connect(ctx.destination);
   // Sala: una reverberación suave generada (ruido con caída exponencial, en estéreo).
-  const conv = ctx.createConvolver();
-  conv.buffer = impulse(ctx, 2.6, 2.8);
-  wet = ctx.createGain();
-  wet.gain.value = 0.32;
-  wet.connect(conv).connect(master);
+  room = impulse(ctx, 2.6, 2.8);
   return ctx;
 }
 
@@ -52,17 +52,28 @@ export function unlockAudio(): void {
   if (c && c.state !== 'running') void c.resume().catch(() => undefined);
 }
 
-/** Una salida con su parte «seca» y su parte en la sala. */
+/**
+ * Una salida con su parte «seca» y su parte en la sala. Las dos pasan por `dest`: al bajar el volumen de
+ * `dest` (o al callar la alarma) se calla TODO, también el eco.
+ */
 function voiceOut(dest: AudioNode, send = 0.6): GainNode {
   const c = ac()!;
   const g = c.createGain();
   g.connect(dest);
-  if (wet && send > 0) {
+  if (room && send > 0) {
     const s = c.createGain();
-    s.gain.value = send;
-    g.connect(s).connect(wet);
+    s.gain.value = send * 0.32;
+    const conv = c.createConvolver();
+    conv.buffer = room;
+    g.connect(s).connect(conv).connect(dest);
   }
   return g;
+}
+
+/** Anota una parte del sonido que se está programando (para poder pararla después). */
+function track<T extends AudioScheduledSourceNode>(n: T): T {
+  collect?.push(n);
+  return n;
 }
 
 // ---------------------------------------------------------------- Instrumentos
@@ -84,7 +95,7 @@ function partial(out: AudioNode, freq: number, t: number, peak: number, decay: n
     node = node.connect(p);
   }
   node.connect(out);
-  o.start(t);
+  track(o).start(t);
   o.stop(t + decay + 0.05);
 }
 
@@ -167,7 +178,7 @@ function chirp(out: AudioNode, t: number, v = 0.25, base = 3200, pan = 0) {
       n = n.connect(p);
     }
     n.connect(out);
-    o.start(tt);
+    track(o).start(tt);
     o.stop(tt + 0.08);
   }
 }
@@ -186,7 +197,7 @@ function beep(out: AudioNode, f: number, t: number, len: number, v: number) {
   e.gain.setValueAtTime(v, t + len - 0.01);
   e.gain.exponentialRampToValueAtTime(0.0001, t + len);
   o.connect(lp).connect(e).connect(out);
-  o.start(t);
+  track(o).start(t);
   o.stop(t + len + 0.02);
 }
 
@@ -254,7 +265,18 @@ function fadeOut(bus: GainNode | null) {
   bus.gain.cancelScheduledValues(c.currentTime);
   bus.gain.setValueAtTime(bus.gain.value, c.currentTime);
   bus.gain.linearRampToValueAtTime(0, c.currentTime + 0.08);
-  window.setTimeout(() => bus.disconnect(), 300);
+  window.setTimeout(() => {
+    // Para de verdad cada nota que quedaba programada (y su eco).
+    for (const n of sourcesOf.get(bus) ?? []) {
+      try {
+        n.stop();
+      } catch {
+        /* ya terminó */
+      }
+    }
+    sourcesOf.delete(bus);
+    bus.disconnect();
+  }, 150);
 }
 
 function schedule(atMs: number, kind: AlarmSound, volume: number, repeat: boolean): GainNode | null {
@@ -268,7 +290,13 @@ function schedule(atMs: number, kind: AlarmSound, volume: number, repeat: boolea
   const start = c.currentTime + Math.max(0.05, (atMs - Date.now()) / 1000);
   const step = a.len + 0.9;
   const times = repeat ? Math.ceil(120 / step) : 1;
-  for (let i = 0; i < times; i++) a.play(out, start + i * step);
+  collect = [];
+  try {
+    for (let i = 0; i < times; i++) a.play(out, start + i * step);
+    sourcesOf.set(bus, collect);
+  } finally {
+    collect = null;
+  }
   return bus;
 }
 
@@ -638,7 +666,7 @@ export function keepAlive(on: boolean): void {
   const c = ac();
   if (!c || !master) return;
   if (on && !keep) {
-    const g = gain(0.0015);
+    const g = gain(0.0006);
     const lp = filter('lowpass', 120);
     lp.connect(g).connect(master);
     keep = { src: loop(noise('brown', 2), lp), g };
