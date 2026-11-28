@@ -10,6 +10,7 @@ import { activeSubjects, doneSessionsOn, elapsedMs, FLOW_CHECK_MS, goalMinutes, 
 import { toast } from '../lib/feedback';
 import { actions } from '../lib/store';
 import { flowAsking, timer, useTimer } from '../lib/timer';
+import { useBridgeStatus } from '../lib/widget';
 import type { Ambient, AppState, Mode } from '../lib/types';
 
 const MODE_ICON: Record<Mode, IconName> = { work: 'briefcase', short: 'coffee', long: 'moon', flow: 'waves' };
@@ -20,6 +21,13 @@ export function FocusScreen({ state, today, active }: { state: AppState; today: 
   const [full, setFull] = useState(false);
   const [resetAsk, setResetAsk] = useState(false);
   const [newSubject, setNewSubject] = useState<string | null>(null);
+  const bridge = useBridgeStatus();
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const id = window.setTimeout(() => setWaited(true), 4000);
+    return () => window.clearTimeout(id);
+  }, []);
+  const android = /Android/i.test(navigator.userAgent);
 
   // Atajos de teclado (laptop): Espacio, R, S, F.
   const keys = useRef({ toggle: () => timer.toggle(), reset: () => {}, full: () => {} });
@@ -134,6 +142,9 @@ export function FocusScreen({ state, today, active }: { state: AppState; today: 
           <Icon name="chart" size={16} /> Hoy: {done} {done === 1 ? 'completada' : 'completadas'} · {hm(todayMin)} de concentración · meta {Math.min(100, Math.round((todayMin / goal) * 100))} %
         </p>
 
+        {android && waited && bridge === 'off' && (
+          <p className="pause-tip alarm-tip">🔔 Para que la alarma suene aunque estés en WhatsApp o con la pantalla apagada, abre Focus Flow desde el ícono de <b>Rachas</b> (no desde Chrome).</p>
+        )}
         {!isFocus(t.mode) && <p className="pause-tip">{tip}</p>}
         {running && isFocus(t.mode) && t.strict && <p className="strict-note">🔒 Estricto: si sales más de 10 s, tu arbolito se seca.</p>}
 

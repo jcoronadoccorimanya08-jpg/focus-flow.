@@ -11,6 +11,7 @@ import { afterFinish, AUTO_CHAIN_LIMIT, elapsedMs, FLOW_ANSWER_MS, FLOW_CHECK_MS
 import { toast } from './feedback';
 import { actions, getState, loadTimer, saveTimer } from './store';
 import type { Mode, Settings, TimerState } from './types';
+import { hasNativeAlarm, sendTimer } from './widget';
 
 export interface Finished {
   kind: 'work' | 'break' | 'withered';
@@ -77,6 +78,21 @@ function title() {
 const isAutoNext = (mode: Mode, s: Settings) => (mode === 'flow' ? false : mode === 'work' ? s.autoBreaks : s.autoWork);
 const alarmOf = (mode: Mode, s: Settings) => (isFocus(mode) ? s.alarm : s.alarmBreak);
 
+/** La alarma del teléfono (Rachas) para cuando termina esta vuelta o, en Flow, para el próximo «¿Sigues?». */
+function planNative(t: TimerState, s: Settings) {
+  if (t.runningSince === null) return;
+  const done = t.runningSince - t.elapsedMs;
+  if (t.mode === 'flow') {
+    const at = done + ((t.flowChecks ?? 0) + 1) * FLOW_CHECK_MS;
+    sendTimer(at + 1500, '🌊 ¿Sigues en Flow?', `Llevas ${hm(Math.round((at - done) / 60_000))}. Abre Focus Flow y toca «Sigo» para seguir contando.`);
+    return;
+  }
+  const end = done + t.durationMs;
+  const nx = afterFinish(t, s);
+  if (isFocus(t.mode)) sendTimer(end + 1500, '⏰ ¡Terminó tu sesión de estudio!', `+${hm(Math.round(t.durationMs / 60_000))} para tu arbolito 🌱. Ahora: ${MODE_LABEL[nx.mode]} (${modeMinutes(s, nx.mode)} min).`);
+  else sendTimer(end + 1500, '📚 ¡Se acabó la pausa!', `A estudiar: ${s.work} min.`);
+}
+
 /** Lo que pasa mientras el reloj corre: alarma programada, sonido de fondo, pantalla encendida. */
 function engage(t: TimerState) {
   const s = settings();
@@ -88,11 +104,14 @@ function engage(t: TimerState) {
   if (isFocus(t.mode) || s.ambientInBreaks) setAmbient(s.ambient, s.ambientVolume);
   else stopAmbient();
   if (s.keepAwake) void keepScreenOn(true);
+  planNative(t, s);
   clearInterval(ticker);
   ticker = window.setInterval(tick, 250);
 }
 
 function disengage(keepRinging = false) {
+  // La página está despierta y se encarga: la alarma del teléfono ya no hace falta (y si sonaba, se calla).
+  sendTimer(null);
   if (!keepRinging) cancelAlarm();
   keepAlive(false);
   stopAmbient();
@@ -114,6 +133,7 @@ function tick() {
       const s = settings();
       if (s) ringNow('cristal', s.volume * 0.8, false);
       if (s?.vibrate) vibrate([200, 100, 200]);
+      sendTimer(null);
       if (s?.notify) void systemNotify('¿Sigues en Flow? 🌊', `Llevas ${hm(Math.floor(elapsedMs(t, now) / 60_000))}. Toca «Sigo» para seguir contando.`);
       setT({ ...t, flowAskSince: now });
       return;
@@ -227,12 +247,14 @@ function complete(silentBecauseLate = false) {
   }
   const done = Boolean(isFocus(t.mode) && s.autoCheck);
   disengage(true);
-  // La alarma ya estaba programada para este segundo; si no (página dormida), suena ahora.
-  if (!silentBecauseLate || Date.now() - end < 5 * 60_000) ringNow(alarmOf(t.mode, s), s.volume, s.repeatAlarm && !auto, end);
+  // La alarma ya estaba programada para este segundo; si no (página dormida), suena ahora. Si la página estuvo
+  // dormida y Rachas ya hizo sonar la alarma del teléfono, no suena dos veces.
+  const late = Date.now() - end > 3000;
+  if (!(late && hasNativeAlarm()) && (!silentBecauseLate || Date.now() - end < 5 * 60_000)) ringNow(alarmOf(t.mode, s), s.volume, s.repeatAlarm && !auto, end);
   if (s.vibrate) vibrate([500, 200, 500, 200, 500]);
   const today = appDay();
   const st = getState();
-  if (s.notify) {
+  if (s.notify && !(late && hasNativeAlarm())) {
     if (isFocus(t.mode)) {
       const tree = st ? treeOf(minutesOn(st, today)) : null;
       void systemNotify('¡Terminó tu sesión! 🌱', `+${hm(minutes ?? 0)}${tree ? ` · Tu arbolito: ${tree.label}` : ''}. Ahora: ${MODE_LABEL[nx.mode]} (${modeMinutes(s, nx.mode)} min).`);
@@ -379,6 +401,8 @@ export const timer = {
     const next: TimerState = { ...t, flowChecks: (t.flowChecks ?? 0) + 1 };
     delete next.flowAskSince;
     setT(next);
+    const s = settings();
+    if (s) planNative(next, s);
   },
 };
 

@@ -160,12 +160,15 @@ export function initWidgetBridge(): void {
     port = e.ports[0]!;
     port.onmessage = (m: MessageEvent) => {
       const text = typeof m.data === 'string' ? m.data : '';
-      if (text.startsWith('rachas:ok')) {
+      if (text.startsWith('rachas:alarma')) {
+        nativeAlarm = true;
+      } else if (text.startsWith('rachas:ok')) {
         setStatus('saved');
       } else if (text.startsWith('rachas:')) {
         // «hola»: la app ya escucha. Lo que se mandó antes pudo perderse, así que se manda otra vez.
         if (status !== 'saved') setStatus('ready');
         if (last) sendRaw(last);
+        if (lastTimer) sendRaw(lastTimer);
       }
     };
     setStatus('connecting');
@@ -199,4 +202,23 @@ function sendRaw(msg: string) {
 export function sendWidget(payload: WidgetPayload): void {
   last = JSON.stringify(payload);
   sendRaw(last);
+}
+
+// ---------- Alarma del teléfono (Rachas) ----------
+
+let lastTimer: string | null = null;
+let nativeAlarm = false;
+
+/**
+ * Le pide a Rachas que programe una alarma del teléfono para `endsAt` (o que la cancele con null). Así suena
+ * aunque estés en otra app y Chrome haya dormido la página.
+ */
+export function sendTimer(endsAt: number | null, title = '', body = ''): void {
+  lastTimer = JSON.stringify({ v: 1, app: 'focusflow', kind: 'timer', endsAt, title, body });
+  sendRaw(lastTimer);
+}
+
+/** ¿Rachas confirmó que programa la alarma del teléfono? */
+export function hasNativeAlarm(): boolean {
+  return nativeAlarm;
 }
