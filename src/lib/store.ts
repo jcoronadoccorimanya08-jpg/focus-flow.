@@ -266,7 +266,7 @@ export const actions = {
     return id;
   },
   /** Corregir: los minutos que de verdad estudiaste, el tema, la materia, si lo terminaste. */
-  updateSession(id: string, patch: Partial<Pick<Session, 'minutes' | 'topic' | 'subjectId' | 'done' | 'withered'>>) {
+  updateSession(id: string, patch: Partial<Pick<Session, 'minutes' | 'topic' | 'subjectId' | 'done' | 'withered' | 'act'>>) {
     update((s) => {
       let changed: Session | null = null;
       const out = {

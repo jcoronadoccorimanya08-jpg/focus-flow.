@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ScreenHeader, SectionTitle, Segmented } from '../components/ui';
 import { addDays, formatShort, weekdayShort, type ISODate } from '../lib/dates';
-import { bestHour, bestStreak, byHour, bySubject, byWeekday, dailyBars, firstDay, goalMinutes, heatmap, hm, hours, laPazHour, minutesOn, mondayOf, streak, totals, weekCompare, WEEKDAYS } from '../lib/engine';
+import { actMinutesOn, bestHour, bestStreak, byHour, bySubject, byWeekday, dailyBars, firstDay, goalOn, heatmap, hm, hours, laPazHour, minutesOn, mondayOf, napsOn, streak, totals, weekCompare, WEEKDAYS } from '../lib/engine';
+import { rangeDates } from '../lib/dates';
 import type { AppState } from '../lib/types';
 
 type Range = 'semana' | 'mes' | 'todo';
@@ -10,7 +11,7 @@ export function StatsScreen({ state, today }: { state: AppState; today: ISODate 
   const [range, setRange] = useState<Range>('semana');
   const from = range === 'semana' ? mondayOf(today) : range === 'mes' ? (`${today.slice(0, 7)}-01` as ISODate) : firstDay(state);
   const tot = totals(state, from, today);
-  const goal = goalMinutes(state.settings);
+  const goal = goalOn(state, today);
   const todayMin = minutesOn(state, today);
   const run = streak(state, today);
   const best = bestStreak(state, today);
@@ -84,6 +85,8 @@ export function StatsScreen({ state, today }: { state: AppState; today: ISODate 
           <span>temas terminados{tot.withered ? ` · 🥀 ${tot.withered} secos` : ''}</span>
         </div>
       </div>
+
+      <Activities state={state} from={from < firstDay(state) ? firstDay(state) : from} to={today} />
 
       <SectionTitle aside={`meta ${hm(goal)}`}>Minutos por día</SectionTitle>
       <section className="card chart-card">
@@ -188,5 +191,45 @@ export function StatsScreen({ state, today }: { state: AppState; today: ISODate 
         })}
       </section>
     </main>
+  );
+}
+
+/** Lo que no es estudio también cuenta: lectura, ejercicio, meditar, Anki y siestas del periodo. */
+function Activities({ state, from, to }: { state: AppState; from: ISODate; to: ISODate }) {
+  const days = to >= from ? rangeDates(from, to) : [];
+  const sum = (f: (d: ISODate) => number) => days.reduce((n, d) => n + f(d), 0);
+  const rows = [
+    { k: 'lec', emoji: '📖', label: 'Lectura libre', min: sum((d) => actMinutesOn(state, d, 'lectura', 'libre')) },
+    { k: 'lecU', emoji: '📚', label: 'Lectura de la U', min: sum((d) => actMinutesOn(state, d, 'lectura', 'u')) },
+    { k: 'gym', emoji: '🏋️', label: 'Ejercicio', min: sum((d) => actMinutesOn(state, d, 'ejercicio')) },
+    { k: 'med', emoji: '🧘', label: 'Meditar', min: sum((d) => actMinutesOn(state, d, 'meditar')) },
+    { k: 'anki', emoji: '🧠', label: 'Anki', min: sum((d) => actMinutesOn(state, d, 'anki')) },
+  ].filter((r) => r.min > 0);
+  const naps = sum((d) => napsOn(state, d).length);
+  if (!rows.length && !naps) return null;
+  return (
+    <>
+      <SectionTitle>Tus actividades</SectionTitle>
+      <section className="card rows">
+        {rows.map((r) => (
+          <div key={r.k} className="row">
+            <span className="row-txt">
+              <b>
+                {r.emoji} {r.label}
+              </b>
+            </span>
+            <b>{hm(r.min)}</b>
+          </div>
+        ))}
+        {naps > 0 && (
+          <div className="row">
+            <span className="row-txt">
+              <b>☕ Café-siestas</b>
+            </span>
+            <b>{naps}</b>
+          </div>
+        )}
+      </section>
+    </>
   );
 }

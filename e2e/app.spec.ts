@@ -104,7 +104,7 @@ test('modo Flow: pregunta a los 50 min y, si respondes, sigue contando', async (
   await dlg.getByRole('button', { name: /Sigo/ }).click();
   await page.clock.fastForward(10 * 60_000 - 1000);
   await page.clock.runFor(500);
-  await expect(page.getByRole('timer')).toHaveAttribute('aria-label', /llevas 1 horas y 0 minutos/);
+  await expect(page.getByRole('timer')).toHaveAttribute('aria-label', /llevas 1 hora, 0 minutos/);
   await page.getByRole('button', { name: 'Terminar y guardar (S)' }).click();
   await expect(page.locator('.today-line')).toContainText('1 h');
 });
@@ -178,4 +178,66 @@ test('materias: no se repiten, se renombran y una repetida se junta sin perder m
   await page.locator('dialog[open]').getByRole('button', { name: 'Juntar' }).click();
   await expect(page.locator('.row').filter({ hasText: 'Imagenología' })).toHaveCount(1);
   await expect(page.locator('.row').filter({ hasText: 'Imagenología' })).toContainText('1 sesión');
+});
+
+test('Flow pasada la hora: el reloj muestra 1:22:05 (con segundos, no se congela)', async ({ page }) => {
+  await open(page);
+  await page.getByRole('radio', { name: /Flow/ }).click();
+  await page.getByRole('button', { name: 'Inicio' }).click();
+  await page.clock.fastForward(50 * 60_000);
+  await page.clock.runFor(1000);
+  await page.locator('dialog[open]').getByRole('button', { name: /Sigo/ }).click();
+  await page.clock.fastForward(32 * 60_000 + 4000);
+  await page.clock.runFor(500);
+  const clock = page.getByRole('timer');
+  await expect(clock).toHaveAttribute('aria-label', /llevas 1 hora, 22 minutos y 5 segundos/);
+  await expect(page.locator('.flip-clock.hms .flip-card')).toHaveCount(3);
+  await page.clock.runFor(2000);
+  await expect(clock).toHaveAttribute('aria-label', /22 minutos y 7 segundos/);
+  await expect(page).toHaveTitle(/^1:22:0\d · Flow/);
+});
+
+test('actividades: lectura libre con día malo (15 min), aviso al terminar y números para Val Q', async ({ page }) => {
+  await open(page);
+  await page.getByRole('radio', { name: /Lectura/ }).click();
+  await expect(page.locator('.act-goal')).toContainText('30 min');
+  await expect(page.getByLabel('¿Qué lees?')).toHaveValue('');
+  await page.locator('.bad-day').getByRole('switch').check();
+  await expect(page.locator('.act-goal')).toContainText('15 min');
+  await expect(page.getByRole('timer')).toHaveAttribute('aria-label', /Lectura: faltan 15 minutos/);
+  await page.getByRole('button', { name: 'Inicio' }).click();
+  await page.clock.runFor(15 * 60_000 + 1000);
+  const dlg = page.locator('dialog[open]');
+  await expect(dlg).toContainText('¡Lectura lista!');
+  await expect(dlg).toContainText('+15 min');
+  await expect(dlg).toContainText('Val Q marca solo tu «Lectura»');
+  await dlg.getByRole('button', { name: 'Listo' }).click();
+  // La lectura libre no hace crecer el arbolito (no es de la U), pero queda en tus actividades.
+  await expect(page.locator('.today-line')).toContainText('0 min de estudio');
+  await expect(page.locator('.today-acts')).toContainText('📖 15/15 ✓');
+  const share = await page.evaluate(() => JSON.parse(localStorage.getItem('focusflow.dias') ?? '{}'));
+  expect(share.days['2026-11-27']).toEqual({ m: 0, meta: false, a: { lec: 15 } });
+  // Sigue lista para otra lectura (sin pausas).
+  await expect(page.getByRole('radio', { name: /Lectura/ })).toHaveAttribute('aria-checked', 'true');
+});
+
+test('ejercicio: descanso entre series con un toque; terminar antes guarda lo hecho', async ({ page }) => {
+  await open(page);
+  await page.getByRole('radio', { name: /Ejercicio/ }).click();
+  await expect(page.locator('.act-goal')).toContainText('60 min');
+  await page.getByRole('button', { name: 'Cinco minutos menos' }).click();
+  await expect(page.locator('.act-goal')).toContainText('55 min');
+  await page.getByRole('button', { name: 'Inicio' }).click();
+  await page.clock.runFor(4 * 60_000);
+  await page.getByRole('button', { name: '✓ Serie lista' }).click();
+  await expect(page.locator('.rest-left')).toContainText('Descanso 1:30');
+  await page.clock.runFor(91_000);
+  await expect(page.locator('.rest-left')).toContainText('1 serie');
+  await page.clock.runFor(16 * 60_000);
+  await page.getByRole('button', { name: 'Terminar y guardar (S)' }).click();
+  await expect(page.locator('.today-acts')).toContainText('🏋️ 21/60');
+  // En el bosque se ve qué fue.
+  await page.locator('.nav').getByRole('button', { name: 'Bosque' }).click();
+  await page.getByRole('button', { name: /viernes 27 de noviembre/ }).click();
+  await expect(page.locator('dialog[open]')).toContainText('🏋️ Ejercicio · 21 min');
 });

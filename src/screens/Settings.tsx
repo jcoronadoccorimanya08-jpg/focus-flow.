@@ -6,7 +6,8 @@ import { checkForUpdate } from '../components/UpdateBanner';
 import { ConfirmDialog, ScreenHeader, SectionTitle, Segmented, Stepper, Switch } from '../components/ui';
 import { previewAlarm, setAmbient, stopAmbient, unlockAudio } from '../lib/audio';
 import { canShareFiles, downloadBackupText, parseBackup, serializeBackup, shareBackupText } from '../lib/backup';
-import { ALARMS, AMBIENTS, FLIPS, PRESETS, THEMES } from '../lib/config';
+import { ACTIVITIES, ALARMS, AMBIENTS, DEFAULT_REST_SEC, FLIPS, PRESETS, REST_OPTIONS, THEMES } from '../lib/config';
+import { actGoal } from '../lib/engine';
 import { askNotify, notifySupported } from '../lib/device';
 import { toast } from '../lib/feedback';
 import { actions, getState, replaceState } from '../lib/store';
@@ -90,6 +91,46 @@ export function SettingsScreen({ state }: { state: AppState }) {
         <p className="fine pad">
           Tu meta: {s.dailyGoal} × {s.work} min = {Math.round((s.dailyGoal * s.work) / 6) / 10} h al día.
         </p>
+      </section>
+
+      <SectionTitle>Actividades (minutos)</SectionTitle>
+      <section className="card rows">
+        {ACTIVITIES.filter((a) => a.id !== 'estudio' && a.id !== 'siesta').map((a) => {
+          const g = actGoal(s, a.id);
+          const put = (patch: Partial<typeof g>) => {
+            const next = { ...g, ...patch };
+            if (next.bad > next.good) next.bad = next.good;
+            set({ actGoals: { ...(s.actGoals ?? {}), [a.id]: next } });
+          };
+          return (
+            <div key={a.id} className="act-goals">
+              <Stepper label={`${a.emoji} ${a.label}: día bueno`} value={g.good} min={5} max={240} step={5} onChange={(v) => put({ good: v })} />
+              <Stepper label="Día malo" value={g.bad} min={5} max={g.good} step={5} onChange={(v) => put({ bad: v })} />
+            </div>
+          );
+        })}
+        <Stepper
+          label="☕ Café-siesta"
+          value={actGoal(s, 'siesta').good}
+          min={10}
+          max={45}
+          step={5}
+          onChange={(v) => set({ actGoals: { ...(s.actGoals ?? {}), siesta: { good: v, bad: v } } })}
+        />
+        <label className="row">
+          <span className="row-txt">
+            <b>🏋️ Descanso entre series</b>
+            <span>Tocas «Serie lista» y te cuento este descanso.</span>
+          </span>
+          <select className="field narrow-field" value={s.restSec ?? DEFAULT_REST_SEC} onChange={(e) => set({ restSec: Number(e.target.value) })} aria-label="Descanso entre series">
+            {REST_OPTIONS.map((r) => (
+              <option key={r} value={r}>
+                {r < 60 ? `${r} s` : `${Math.floor(r / 60)} min${r % 60 ? ` ${r % 60} s` : ''}`}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p className="fine pad">El día malo cuenta igual: Val Q marca tu hábito desde ese mínimo. Una café-siesta de más de 30 min te deja atontado: mejor 20.</p>
       </section>
 
       <SectionTitle>Alarma y avisos</SectionTitle>

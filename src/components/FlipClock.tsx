@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FlipStyle } from '../lib/types';
 
 /** Una tarjeta que voltea cuando cambia su número (como un reloj de mesa). */
-function FlipCard({ value, flip }: { value: string; flip: FlipStyle }) {
+function FlipCard({ value, flip, narrow = false }: { value: string; flip: FlipStyle; narrow?: boolean }) {
   const [cur, setCur] = useState(value);
   const [prev, setPrev] = useState(value);
   const [n, setN] = useState(0);
@@ -15,7 +15,7 @@ function FlipCard({ value, flip }: { value: string; flip: FlipStyle }) {
   }, [value]);
   const anim = flip !== 'simple' && prev !== cur;
   return (
-    <div className={`flip-card ${flip}`} aria-hidden="true">
+    <div className={`flip-card ${flip} ${narrow ? 'narrow' : ''}`} aria-hidden="true">
       <div className="half top">
         <span>{cur}</span>
       </div>
@@ -37,26 +37,39 @@ function FlipCard({ value, flip }: { value: string; flip: FlipStyle }) {
   );
 }
 
+function Colon() {
+  return (
+    <div className="flip-colon" aria-hidden="true">
+      <i />
+      <i />
+    </div>
+  );
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
 /**
- * «25:00» con dos tarjetas: minutos y segundos. En modo Flow (`up`) cuenta hacia arriba y, desde la primera
- * hora, muestra horas y minutos («1:05»).
+ * «25:00» con dos tarjetas: minutos y segundos. Desde la primera hora son tres: horas, minutos y segundos
+ * («1:22:05»), así siempre ves que el reloj corre. En modo Flow (`up`) cuenta hacia arriba.
  */
 export function FlipClock({ ms, flip, label, up = false }: { ms: number; flip: FlipStyle; label: string; up?: boolean }) {
   const total = Math.max(0, up ? Math.floor(ms / 1000) : Math.ceil(ms / 1000));
-  const hours = up && total >= 3600;
-  const mm = hours ? String(Math.floor(total / 3600)) : String(Math.floor(total / 60)).padStart(2, '0');
-  const ss = hours ? String(Math.floor(total / 60) % 60).padStart(2, '0') : String(total % 60).padStart(2, '0');
-  const spoken = up
-    ? `${label}: llevas ${Math.floor(total / 3600) ? `${Math.floor(total / 3600)} horas y ` : ''}${Math.floor(total / 60) % (hours ? 60 : 1000)} minutos`
-    : `${label}: faltan ${Math.floor(total / 60)} minutos y ${total % 60} segundos`;
+  const h = Math.floor(total / 3600);
+  const hms = h > 0;
+  const min = hms ? Math.floor(total / 60) % 60 : Math.floor(total / 60);
+  const sec = total % 60;
+  const time = `${hms ? `${plural(h, 'hora', 'horas')}, ` : ''}${plural(min, 'minuto', 'minutos')} y ${plural(sec, 'segundo', 'segundos')}`;
   return (
-    <div className={`flip-clock ${hours ? 'hm' : ''}`} role="timer" aria-label={spoken}>
-      <FlipCard value={mm} flip={flip} />
-      <div className="flip-colon" aria-hidden="true">
-        <i />
-        <i />
-      </div>
-      <FlipCard value={ss} flip={flip} />
+    <div className={`flip-clock ${hms ? 'hms' : ''}`} role="timer" aria-label={`${label}: ${up ? 'llevas' : 'faltan'} ${time}`}>
+      {hms && (
+        <>
+          <FlipCard value={String(h)} flip={flip} narrow />
+          <Colon />
+        </>
+      )}
+      <FlipCard value={String(min).padStart(2, '0')} flip={flip} />
+      <Colon />
+      <FlipCard value={String(sec).padStart(2, '0')} flip={flip} />
     </div>
   );
 }
@@ -67,10 +80,7 @@ export function NowClock({ now, flip }: { now: number; flip: FlipStyle }) {
   return (
     <div className="flip-clock now" role="timer" aria-label={`Son las ${h}:${m}`}>
       <FlipCard value={h ?? '00'} flip={flip} />
-      <div className="flip-colon" aria-hidden="true">
-        <i />
-        <i />
-      </div>
+      <Colon />
       <FlipCard value={m ?? '00'} flip={flip} />
     </div>
   );

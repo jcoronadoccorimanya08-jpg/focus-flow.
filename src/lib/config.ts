@@ -1,5 +1,5 @@
 import type { ISODate } from './dates';
-import type { AlarmSound, Ambient, FlipStyle, Settings, ThemeName } from './types';
+import type { ActivityGoal, ActivityId, AlarmSound, Ambient, FlipStyle, Settings, ThemeName } from './types';
 
 export const APP_NAME = 'Focus Flow';
 
@@ -91,3 +91,34 @@ export const PAUSE_TIPS = [
 ];
 
 export const SUBJECT_COLORS = [1, 2, 3, 4, 5, 6] as const;
+
+// ---------------------------------------------------------------- Actividades (desde la 1.3)
+
+export interface ActivityDef {
+  id: ActivityId;
+  label: string;
+  emoji: string;
+  /** Meta por defecto (minutos): día bueno y día malo. En estudio, el día malo es un bloque. */
+  goal: ActivityGoal;
+  /** Lo que se ve debajo del reloj antes de empezar. */
+  hint: string;
+  /** El aviso al terminar. */
+  done: string;
+  /** El hábito de Val Q que marca (si hay). */
+  valq?: string;
+}
+
+export const ACTIVITIES: ActivityDef[] = [
+  { id: 'estudio', label: 'Estudio', emoji: '📚', goal: { good: 0, bad: 25 }, done: '¡Sesión completada! 🌱', hint: 'Tu Pomodoro de siempre: hace crecer tu arbolito.', valq: 'Bloque profundo' },
+  { id: 'lectura', label: 'Lectura', emoji: '📖', goal: { good: 30, bad: 15 }, done: '¡Lectura lista! 📖', hint: 'Con materia es lectura de la U (crece tu arbolito); «Libre» es tu libro.', valq: 'Lectura' },
+  { id: 'ejercicio', label: 'Ejercicio', emoji: '🏋️', goal: { good: 60, bad: 20 }, done: '¡Ejercicio listo! 🏋️', hint: 'Al terminar cada serie toca «Serie lista» y te cuento el descanso.', valq: 'Gym' },
+  { id: 'meditar', label: 'Meditar', emoji: '🧘', goal: { good: 15, bad: 10 }, done: '¡Meditación lista! 🧘', hint: 'Suena un cuenco al empezar y al terminar. Solo respira.', valq: 'Meditar' },
+  { id: 'anki', label: 'Anki', emoji: '🧠', goal: { good: 20, bad: 10 }, done: '¡Anki listo! 🧠', hint: 'Tus tarjetas de hoy. Cuenta para tu arbolito.', valq: 'Anki' },
+  { id: 'siesta', label: 'Café-siesta', emoji: '☕', goal: { good: 20, bad: 20 }, done: '¡Arriba! ☕ Terminó tu café-siesta', hint: 'Toma tu café y acuéstate ya: hace efecto justo cuando suena la alarma.', valq: 'Mi sueño (siesta)' },
+];
+
+export const activityDef = (id: ActivityId | undefined): ActivityDef => ACTIVITIES.find((a) => a.id === (id ?? 'estudio')) ?? ACTIVITIES[0]!;
+
+/** Opciones del descanso entre series (segundos). */
+export const REST_OPTIONS = [45, 60, 90, 120, 180] as const;
+export const DEFAULT_REST_SEC = 90;

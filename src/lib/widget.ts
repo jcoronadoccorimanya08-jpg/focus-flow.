@@ -3,12 +3,13 @@
  * entrega a la página un canal (postMessage) y por ahí mandamos tu arbolito de hoy, minutos, meta, racha,
  * la semana, repasos pendientes y tu próximo examen.
  *
- * Además, en este mismo teléfono, se publican SOLO números para Val Q (`focusflow.dias`): los minutos de cada
- * día y si cumpliste tu meta, para marcar solo tu «Bloque profundo». Nada de materias ni temas.
+ * Además, en este mismo teléfono, se publican SOLO números para Val Q (`focusflow.dias`): por día, los minutos de
+ * estudio, si cumpliste tu meta, los minutos de cada actividad (lectura libre o de la U, ejercicio, meditar, Anki)
+ * y a qué hora fue tu siesta y cuánto duró. Así Val Q marca solo esos hábitos. Nada de materias ni temas.
  */
 import { useSyncExternalStore } from 'react';
 import { addDays, appDay, diffDays, rangeDates, type ISODate } from './dates';
-import { examStatus, goalMinutes, minutesOn, reviewsDue, streak, treeOf, upcomingExams } from './engine';
+import { actMinutesOn, examStatus, goalOn, minutesOn, napsOn, reviewsDue, streak, treeOf, upcomingExams } from './engine';
 import type { AppState } from './types';
 
 export interface WidgetFrame {
@@ -36,7 +37,7 @@ export interface WidgetPayload extends WidgetFrame {
 }
 
 export function buildWidgetFrame(state: AppState, today: ISODate): WidgetFrame {
-  const goal = goalMinutes(state.settings);
+  const goal = goalOn(state, today);
   const mins = minutesOn(state, today);
   const tree = treeOf(mins);
   const exam = upcomingExams(state, today)[0];
@@ -47,7 +48,8 @@ export function buildWidgetFrame(state: AppState, today: ISODate): WidgetFrame {
     todayPct: Math.min(100, Math.round((mins / goal) * 100)),
     days: rangeDates(addDays(today, -6), today).map((d) => {
       const m = minutesOn(state, d);
-      return { d, p: Math.min(100, Math.round((m / goal) * 100)), w: m >= goal };
+      const g = goalOn(state, d);
+      return { d, p: Math.min(100, Math.round((m / g) * 100)), w: m >= g };
     }),
     focusMin: Math.round(mins),
     focusGoal: goal,
@@ -77,13 +79,37 @@ export function buildWidgetPayload(state: AppState, now: Date): WidgetPayload {
 
 export const DAYS_KEY = 'focusflow.dias';
 
-/** Los últimos 30 días: minutos y si cumpliste tu meta. */
-export function daysShare(state: AppState, today: ISODate): { v: 1; at: string; days: Record<ISODate, { m: number; meta: boolean }> } {
-  const goal = goalMinutes(state.settings);
-  const days: Record<ISODate, { m: number; meta: boolean }> = {};
+/** Minutos por actividad (solo los que tienen algo): lectura libre y de la U, ejercicio, meditar y Anki. */
+export type ActShare = Partial<Record<'lec' | 'lecU' | 'gym' | 'med' | 'anki', number>>;
+
+export interface DayShare {
+  /** Minutos de estudio (Pomodoro y Flow) que no se secaron: el «Bloque profundo» de Val Q. */
+  m: number;
+  /** Cumpliste tu meta de estudio (el arbolito). */
+  meta: boolean;
+  a?: ActShare;
+  /** Café-siestas: hora de inicio (La Paz) y minutos. */
+  nap?: { at: string; min: number }[];
+}
+
+/** Los últimos 30 días, solo números. */
+export function daysShare(state: AppState, today: ISODate): { v: 1; at: string; days: Record<ISODate, DayShare> } {
+  const days: Record<ISODate, DayShare> = {};
   for (const d of rangeDates(addDays(today, -29), today)) {
-    const m = Math.round(minutesOn(state, d));
-    if (m > 0) days[d] = { m, meta: m >= goal };
+    const m = Math.round(actMinutesOn(state, d, 'estudio'));
+    const raw: ActShare = {
+      lec: actMinutesOn(state, d, 'lectura', 'libre'),
+      lecU: actMinutesOn(state, d, 'lectura', 'u'),
+      gym: actMinutesOn(state, d, 'ejercicio'),
+      med: actMinutesOn(state, d, 'meditar'),
+      anki: actMinutesOn(state, d, 'anki'),
+    };
+    const a: ActShare = {};
+    for (const [k, v] of Object.entries(raw) as [keyof ActShare, number][]) if (v > 0) a[k] = Math.round(v);
+    const nap = napsOn(state, d);
+    const hasA = Object.keys(a).length > 0;
+    if (m <= 0 && !hasA && !nap.length) continue;
+    days[d] = { m, meta: minutesOn(state, d) >= goalOn(state, d), ...(hasA ? { a } : {}), ...(nap.length ? { nap } : {}) };
   }
   return { v: 1, at: new Date().toISOString(), days };
 }

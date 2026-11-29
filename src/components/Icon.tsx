@@ -40,6 +40,12 @@ const PATHS = {
     </>
   ),
   maximize: <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />,
+  pip: (
+    <>
+      <rect x="2" y="4" width="20" height="16" rx="2" />
+      <rect x="12" y="12" width="7" height="5" rx="1" />
+    </>
+  ),
   volume: (
     <>
       <path d="M11 5 6 9H2v6h4l5 4z" />

@@ -1,5 +1,6 @@
 /** Sincronización de esta app (ver sync.ts). */
 import { applyRemoteState, onCommit, realStateForSync, setSyncCode } from './store';
+import { keepNewFields } from './compat';
 import { createSync } from './sync';
 import type { AppState } from './types';
 
@@ -8,7 +9,12 @@ export const sync = createSync<AppState>({
   getState: realStateForSync,
   getCode: (s) => s.settings.syncCode,
   // Tu código se queda (si llegó otro estado, igual sigue usando el mismo código).
-  applyRemote: (s) => applyRemoteState({ ...s, settings: { ...s.settings, syncCode: realStateForSync()?.settings.syncCode ?? s.settings.syncCode } }),
+  // Lo nuevo de la 1.3 se recupera si llegó desde una versión vieja (compat.ts).
+  applyRemote: (remote) => {
+    const local = realStateForSync();
+    const s = keepNewFields(remote, local);
+    applyRemoteState({ ...s, settings: { ...s.settings, syncCode: local?.settings.syncCode ?? s.settings.syncCode } });
+  },
   hasData: (s) => s.sessions.length > 0,
   onCommit,
 });

@@ -4,7 +4,7 @@
  */
 import { defaultSettings } from './config';
 import { isValidISODate, todayISO } from './dates';
-import type { AlarmSound, Ambient, AppState, Exam, Review, FlipStyle, Layout, Mode, Session, Settings, Subject, ThemeName, TimerState } from './types';
+import type { ActivityGoal, ActivityId, AlarmSound, Ambient, AppState, Exam, Review, FlipStyle, Layout, Mode, Session, Settings, Subject, ThemeName, TimerState } from './types';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -26,6 +26,20 @@ const ALARMS: AlarmSound[] = ['despertador', 'marimba', 'campanas', 'cristal', '
 const OLD_ALARM: Record<string, AlarmSound> = { alarma: 'despertador', campana: 'campanas', suave: 'marimba' };
 const AMBIENTS: Ambient[] = ['off', 'rio', 'lluvia', 'tormenta', 'fogata', 'olas', 'viento', 'bosque', 'noche', 'marron'];
 const MODES: Mode[] = ['work', 'short', 'long', 'flow'];
+export const ACTS: ActivityId[] = ['estudio', 'lectura', 'ejercicio', 'meditar', 'anki', 'siesta'];
+
+function sanitizeGoals(v: unknown): Partial<Record<ActivityId, ActivityGoal>> | undefined {
+  if (!isObj(v)) return undefined;
+  const out: Partial<Record<ActivityId, ActivityGoal>> = {};
+  for (const a of ACTS) {
+    const g = v[a];
+    if (a === 'estudio' || !isObj(g)) continue;
+    const good = int(g.good, 1, 240, 0);
+    const bad = int(g.bad, 1, 240, 0);
+    if (good && bad) out[a] = { good, bad: Math.min(bad, good) };
+  }
+  return out;
+}
 
 export function sanitizeSettings(v: unknown): Settings {
   const o = isObj(v) ? v : {};
@@ -58,6 +72,12 @@ export function sanitizeSettings(v: unknown): Settings {
     autoReviews: bool(o.autoReviews, d.autoReviews),
   };
   if (str(o.lastSubjectId, 40)) s.lastSubjectId = str(o.lastSubjectId, 40);
+  const bad = [...new Set(arr(o.badDays).filter(isValidISODate))].sort().slice(-120);
+  // Una lista vacía también se guarda (así se nota si una versión vieja la borró al sincronizar).
+  if (Array.isArray(o.badDays)) s.badDays = bad;
+  const goals = sanitizeGoals(o.actGoals);
+  if (goals) s.actGoals = goals;
+  if (typeof o.restSec === 'number') s.restSec = int(o.restSec, 15, 600, 90);
   if (typeof o.syncCode === 'string' && /^[a-z0-9-]{16,120}$/.test(o.syncCode)) s.syncCode = o.syncCode;
   return s;
 }
@@ -90,6 +110,7 @@ export function sanitizeSessions(v: unknown): Session[] {
     if (x.withered === true) s.withered = true;
     if (x.edited === true) s.edited = true;
     if (x.manual === true) s.manual = true;
+    if (ACTS.includes(x.act as ActivityId)) s.act = x.act as ActivityId;
     out.push(s);
   }
   return out;
@@ -157,5 +178,10 @@ export function sanitizeTimer(v: unknown, s: Settings): TimerState | null {
   if (typeof v.awaySince === 'number' && Number.isFinite(v.awaySince)) t.awaySince = v.awaySince;
   if (typeof v.flowChecks === 'number') t.flowChecks = int(v.flowChecks, 0, 50, 0);
   if (typeof v.flowAskSince === 'number' && Number.isFinite(v.flowAskSince)) t.flowAskSince = v.flowAskSince;
+  if (ACTS.includes(v.act as ActivityId) && v.act !== 'estudio') {
+    t.act = v.act as ActivityId;
+    t.mode = 'work';
+    t.strict = false;
+  }
   return t;
 }

@@ -4,17 +4,19 @@
  */
 import { useSyncExternalStore } from 'react';
 import { cancelAlarm, keepAlive, planAlarm, ringNow, setAmbient, stopAmbient, unlockAudio } from './audio';
-import { MODE_LABEL } from './config';
+import { activityDef, MODE_LABEL } from './config';
 import { appDay } from './dates';
 import { keepScreenOn, systemNotify, vibrate } from './device';
-import { afterFinish, AUTO_CHAIN_LIMIT, elapsedMs, FLOW_ANSWER_MS, FLOW_CHECK_MS, flowCheckDue, freshTimer, hm, isFocus, minutesOn, modeMinutes, remainingMs, STRICT_AWAY_MS, treeOf } from './engine';
+import { actTarget, afterFinish, clockText, AUTO_CHAIN_LIMIT, elapsedMs, FLOW_ANSWER_MS, FLOW_CHECK_MS, flowCheckDue, freshTimer, hm, isActivityTimer, isBadDay, isFocus, minutesOn, modeMinutes, remainingMs, STRICT_AWAY_MS, treeOf } from './engine';
 import { toast } from './feedback';
 import { actions, getState, loadTimer, saveTimer } from './store';
-import type { Mode, Settings, TimerState } from './types';
+import type { ActivityId, AlarmSound, Mode, Settings, TimerState } from './types';
 import { hasNativeAlarm, sendTimer } from './widget';
 
 export interface Finished {
-  kind: 'work' | 'break' | 'withered';
+  /** «activity»: terminó una actividad que no es estudio (lectura, ejercicio, meditar, Anki o siesta). */
+  kind: 'work' | 'break' | 'withered' | 'activity';
+  act?: ActivityId;
   mode: Mode;
   nextMode: Mode;
   sessionId?: string;
@@ -57,6 +59,18 @@ export function useTimer(): View {
 
 const settings = (): Settings | null => getState()?.settings ?? null;
 
+/** Lo que dice el reloj: la actividad o el modo del Pomodoro. */
+export function timerLabel(t: TimerState): string {
+  return isActivityTimer(t) ? activityDef(t.act).label : MODE_LABEL[t.mode];
+}
+
+/** Un reloj nuevo y quieto. Una actividad dura su meta de hoy (la de día malo si lo marcaste). */
+function fresh(s: Settings, mode: Mode, cycle: number, keep?: Partial<TimerState>): TimerState {
+  if (keep?.act && keep.act !== 'estudio') return freshTimer(s, mode, cycle, keep, actTarget(s, keep.act, isBadDay(s, appDay())));
+  return freshTimer(s, mode, cycle, keep);
+}
+
+
 function setT(t: TimerState, patch: Partial<View> = {}) {
   saveTimer(t);
   emit({ t, ...patch });
@@ -69,14 +83,16 @@ function title() {
     document.title = 'Focus Flow';
     return;
   }
-  const r = Math.ceil(remainingMs(t, Date.now()) / 1000);
-  const mm = String(Math.floor(r / 60)).padStart(2, '0');
-  const ss = String(r % 60).padStart(2, '0');
-  document.title = `${t.runningSince === null ? '⏸ ' : ''}${mm}:${ss} · ${MODE_LABEL[t.mode]} — Focus Flow`;
+  const now = Date.now();
+  const shown = t.mode === 'flow' ? elapsedMs(t, now) : Math.ceil(remainingMs(t, now) / 1000) * 1000;
+  document.title = `${t.runningSince === null ? '⏸ ' : ''}${clockText(shown)} · ${timerLabel(t)} — Focus Flow`;
 }
 
-const isAutoNext = (mode: Mode, s: Settings) => (mode === 'flow' ? false : mode === 'work' ? s.autoBreaks : s.autoWork);
-const alarmOf = (mode: Mode, s: Settings) => (isFocus(mode) ? s.alarm : s.alarmBreak);
+const isAutoNext = (t: TimerState, s: Settings) => (isActivityTimer(t) || t.mode === 'flow' ? false : t.mode === 'work' ? s.autoBreaks : s.autoWork);
+/** Meditar termina con el cuenco (suave); lo demás, con tu alarma. */
+const alarmOf = (t: TimerState, s: Settings): AlarmSound => (t.act === 'meditar' ? 'cuenco' : isFocus(t.mode) ? s.alarm : s.alarmBreak);
+/** La siesta es para dormir: la pantalla puede apagarse (la alarma la da el teléfono o la página). */
+const wantsAwake = (t: TimerState, s: Settings) => s.keepAwake && t.act !== 'siesta';
 
 /** La alarma del teléfono (Rachas) para cuando termina esta vuelta o, en Flow, para el próximo «¿Sigues?». */
 function planNative(t: TimerState, s: Settings) {
@@ -88,6 +104,11 @@ function planNative(t: TimerState, s: Settings) {
     return;
   }
   const end = done + t.durationMs;
+  if (isActivityTimer(t)) {
+    const a = activityDef(t.act);
+    sendTimer(end + 1500, a.done, t.act === 'siesta' ? 'El café ya hizo efecto: ¡a darle!' : `+${hm(Math.round(t.durationMs / 60_000))} de ${a.label.toLowerCase()}. ¡Bien ahí!`);
+    return;
+  }
   const nx = afterFinish(t, s);
   if (isFocus(t.mode)) sendTimer(end + 1500, '⏰ ¡Terminó tu sesión de estudio!', `+${hm(Math.round(t.durationMs / 60_000))} para tu arbolito 🌱. Ahora: ${MODE_LABEL[nx.mode]} (${modeMinutes(s, nx.mode)} min).`);
   else sendTimer(end + 1500, '📚 ¡Se acabó la pausa!', `A estudiar: ${s.work} min.`);
@@ -99,11 +120,11 @@ function engage(t: TimerState) {
   if (!s || t.runningSince === null) return;
   const end = t.runningSince + (t.durationMs - t.elapsedMs);
   if (t.mode === 'flow') cancelAlarm();
-  else planAlarm(end, alarmOf(t.mode, s), s.volume, s.repeatAlarm && !isAutoNext(t.mode, s));
+  else planAlarm(end, alarmOf(t, s), s.volume, s.repeatAlarm && !isAutoNext(t, s));
   keepAlive(true);
   if (isFocus(t.mode) || s.ambientInBreaks) setAmbient(s.ambient, s.ambientVolume);
   else stopAmbient();
-  if (s.keepAwake) void keepScreenOn(true);
+  if (wantsAwake(t, s)) void keepScreenOn(true);
   planNative(t, s);
   clearInterval(ticker);
   ticker = window.setInterval(tick, 250);
@@ -151,7 +172,7 @@ function tick() {
 export async function initTimer(): Promise<void> {
   const s = settings();
   if (!s) return;
-  let t = (await loadTimer(s)) ?? freshTimer(s, 'work', 0, { subjectId: s.lastSubjectId });
+  let t = (await loadTimer(s)) ?? fresh(s, 'work', 0, { subjectId: s.lastSubjectId });
   if (t.subjectId && !getState()?.subjects.some((x) => x.id === t.subjectId && !x.archived)) t = { ...t, subjectId: undefined };
   emit({ t });
   if (t.runningSince !== null) {
@@ -167,7 +188,7 @@ export async function initTimer(): Promise<void> {
 /** Si cambias los minutos en Ajustes y el reloj está quieto, se actualiza. */
 export function syncIdle(s: Settings) {
   const t = view.t;
-  if (!t || t.runningSince !== null || t.elapsedMs > 0) return;
+  if (!t || t.runningSince !== null || t.elapsedMs > 0 || isActivityTimer(t)) return;
   const d = modeMinutes(s, t.mode) * 60_000;
   if (d !== t.durationMs) setT({ ...t, durationMs: d });
 }
@@ -188,6 +209,8 @@ function start(auto = false, chain = 0) {
   };
   delete next.awaySince;
   setT(next, { ask: false, ...(auto ? {} : { finished: null }) });
+  // Meditar: un cuenco al empezar (al terminar suena otro).
+  if (t.act === 'meditar' && t.elapsedMs === 0) ringNow('cuenco', s.volume * 0.7, false);
   engage(next);
 }
 
@@ -207,7 +230,7 @@ function pause() {
 
 /** Lo que sigue con lo de esta sesión (materia, tema, modo). */
 function carry(t: TimerState, done: boolean): Partial<TimerState> {
-  return { strict: t.strict, subjectId: t.subjectId, topic: done ? undefined : t.topic };
+  return { strict: t.strict, subjectId: t.subjectId, topic: done ? undefined : t.topic, ...(isActivityTimer(t) ? { act: t.act } : {}) };
 }
 
 function record(t: TimerState, minutes: number, extra: { withered?: boolean } = {}): string | undefined {
@@ -225,6 +248,8 @@ function record(t: TimerState, minutes: number, extra: { withered?: boolean } = 
     ...(done ? { done: true } : {}),
     ...(t.strict ? { strict: true } : {}),
     ...(extra.withered ? { withered: true } : {}),
+    // Siempre se guarda qué fue (así una versión vieja en otro dispositivo no lo puede borrar sin que se note).
+    act: t.act ?? 'estudio',
   });
 }
 
@@ -238,7 +263,8 @@ function complete(silentBecauseLate = false) {
   }
   const end = t.runningSince !== null ? t.runningSince + (t.durationMs - t.elapsedMs) : Date.now();
   const nx = afterFinish(t, s);
-  const auto = isAutoNext(t.mode, s);
+  const auto = isAutoNext(t, s);
+  const activity = isActivityTimer(t);
   let sessionId: string | undefined;
   let minutes: number | undefined;
   if (isFocus(t.mode)) {
@@ -250,26 +276,37 @@ function complete(silentBecauseLate = false) {
   // La alarma ya estaba programada para este segundo; si no (página dormida), suena ahora. Si la página estuvo
   // dormida y Rachas ya hizo sonar la alarma del teléfono, no suena dos veces.
   const late = Date.now() - end > 3000;
-  if (!(late && hasNativeAlarm()) && (!silentBecauseLate || Date.now() - end < 5 * 60_000)) ringNow(alarmOf(t.mode, s), s.volume, s.repeatAlarm && !auto, end);
+  if (!(late && hasNativeAlarm()) && (!silentBecauseLate || Date.now() - end < 5 * 60_000)) ringNow(alarmOf(t, s), s.volume, s.repeatAlarm && !auto, end);
   if (s.vibrate) vibrate([500, 200, 500, 200, 500]);
   const today = appDay();
   const st = getState();
   if (s.notify && !(late && hasNativeAlarm())) {
-    if (isFocus(t.mode)) {
+    if (activity) {
+      const a = activityDef(t.act);
+      void systemNotify(a.done, t.act === 'siesta' ? 'El café ya hizo efecto: ¡a darle!' : `+${hm(minutes ?? 0)} de ${a.label.toLowerCase()}.`);
+    } else if (isFocus(t.mode)) {
       const tree = st ? treeOf(minutesOn(st, today)) : null;
       void systemNotify('¡Terminó tu sesión! 🌱', `+${hm(minutes ?? 0)}${tree ? ` · Tu arbolito: ${tree.label}` : ''}. Ahora: ${MODE_LABEL[nx.mode]} (${modeMinutes(s, nx.mode)} min).`);
     } else void systemNotify('¡Se acabó la pausa! 📚', `A estudiar: ${s.work} min.`);
   }
-  const fresh = freshTimer(s, nx.mode, nx.cycle, carry(t, done));
-  const finished: Finished = { kind: isFocus(t.mode) ? 'work' : 'break', mode: t.mode, nextMode: nx.mode, ...(sessionId ? { sessionId } : {}), ...(minutes ? { minutes } : {}), ...(t.topic ? { topic: t.topic } : {}) };
+  const next = fresh(s, nx.mode, nx.cycle, carry(t, done));
+  const finished: Finished = {
+    kind: activity ? 'activity' : isFocus(t.mode) ? 'work' : 'break',
+    mode: t.mode,
+    nextMode: nx.mode,
+    ...(activity ? { act: t.act } : {}),
+    ...(sessionId ? { sessionId } : {}),
+    ...(minutes ? { minutes } : {}),
+    ...(t.topic ? { topic: t.topic } : {}),
+  };
   const chain = t.autoChain + 1;
   if (auto && !(nx.mode === 'work' && chain > AUTO_CHAIN_LIMIT)) {
-    setT(fresh, { finished: null });
+    setT(next, { finished: null });
     start(true, chain);
     toast(t.mode === 'work' ? `🌱 +${hm(minutes ?? 0)}. Empieza tu pausa.` : '📚 Empieza tu sesión.', 'reward');
     return;
   }
-  setT(fresh, { finished, ask: auto && nx.mode === 'work' && chain > AUTO_CHAIN_LIMIT });
+  setT(next, { finished, ask: auto && nx.mode === 'work' && chain > AUTO_CHAIN_LIMIT });
 }
 
 /** Modo estricto: saliste más de 10 s. Lo que estudiaste queda anotado, pero el arbolito se seca. */
@@ -282,7 +319,7 @@ function wither() {
   const sessionId = record(t, Math.max(1, Math.floor(ran / 60_000)), { withered: true });
   disengage();
   if (s.vibrate) vibrate([200, 100, 200]);
-  setT(freshTimer(s, 'work', t.cycle, carry(t, false)), { finished: { kind: 'withered', mode: 'work', nextMode: 'work', ...(sessionId ? { sessionId } : {}), awaySec: away, ...(t.topic ? { topic: t.topic } : {}) } });
+  setT(fresh(s, 'work', t.cycle, carry(t, false)), { finished: { kind: 'withered', mode: 'work', nextMode: 'work', ...(sessionId ? { sessionId } : {}), awaySec: away, ...(t.topic ? { topic: t.topic } : {}) } });
 }
 
 export const timer = {
@@ -299,7 +336,7 @@ export const timer = {
     if (!s || !t) return;
     if (save && isFocus(t.mode)) record(t, Math.floor(elapsedMs(t, Date.now()) / 60_000));
     disengage();
-    setT(freshTimer(s, t.mode, t.cycle, carry(t, false)), { finished: null, ask: false });
+    setT(fresh(s, t.mode, t.cycle, carry(t, false)), { finished: null, ask: false });
   },
   /** Saltar a lo siguiente. En trabajo, lo que llevabas (1 min o más) se guarda. */
   skip() {
@@ -307,13 +344,16 @@ export const timer = {
     const t = view.t;
     if (!s || !t) return;
     let next = afterFinish(t, s);
-    if (t.mode === 'flow') {
-      // Terminar Flow: lo que llevas se guarda y queda listo para otra vuelta.
+    if (t.mode === 'flow' || isActivityTimer(t)) {
+      // Terminar Flow o una actividad: lo que llevas se guarda y queda listo para otra vuelta.
       const m = Math.floor(elapsedMs(t, Date.now()) / 60_000);
       if (m >= 1) record(t, m);
       disengage();
-      setT(freshTimer(s, 'flow', t.cycle, carry(t, false)), { finished: null, ask: false });
-      if (m >= 1) toast(`🌊 Flow guardado: +${hm(m)} 🌱`, 'reward');
+      setT(fresh(s, t.mode, t.cycle, carry(t, false)), { finished: null, ask: false });
+      if (m >= 1) {
+        const a = activityDef(t.act);
+        toast(isActivityTimer(t) ? `${a.emoji} Guardado: +${hm(m)} de ${a.label.toLowerCase()}` : `🌊 Flow guardado: +${hm(m)} 🌱`, 'reward');
+      }
       return;
     }
     if (t.mode === 'work') {
@@ -322,14 +362,48 @@ export const timer = {
       else next = { mode: 'short', cycle: t.cycle };
     }
     disengage();
-    setT(freshTimer(s, next.mode, next.cycle, carry(t, false)), { finished: null, ask: false });
+    setT(fresh(s, next.mode, next.cycle, carry(t, false)), { finished: null, ask: false });
   },
+  /** Pomodoro: trabajo, pausas o Flow (vuelve a «Estudio»). */
   setMode(mode: Mode) {
     const s = settings();
     const t = view.t;
     if (!s || !t || t.runningSince !== null) return;
     disengage();
-    setT(freshTimer(s, mode, mode === 'long' ? t.cycle : t.cycle, carry(t, false)));
+    const keep = carry(t, false);
+    delete keep.act;
+    setT(fresh(s, mode, t.cycle, { ...keep, strict: isActivityTimer(t) ? s.strict : t.strict }));
+  },
+  /** Elegir qué vas a hacer: estudio (Pomodoro), lectura, ejercicio, meditar, Anki o café-siesta. */
+  setActivity(act: ActivityId) {
+    const s = settings();
+    const t = view.t;
+    if (!s || !t || t.runningSince !== null || (t.act ?? 'estudio') === act) return;
+    disengage();
+    if (act === 'estudio') {
+      setT(fresh(s, 'work', t.cycle, { strict: s.strict, subjectId: t.subjectId ?? s.lastSubjectId }), { finished: null });
+      return;
+    }
+    // Lectura empieza «Libre» (tu libro): si es de la U, eliges la materia.
+    const subjectId = act === 'anki' ? t.subjectId : undefined;
+    setT(fresh(s, 'work', t.cycle, { act, ...(subjectId ? { subjectId } : {}) }), { finished: null });
+  },
+  /** Antes de empezar una actividad: cambiar sus minutos (de 5 en 5). */
+  setMinutes(min: number) {
+    const t = view.t;
+    if (!t || t.runningSince !== null || t.elapsedMs > 0 || !isActivityTimer(t)) return;
+    setT({ ...t, durationMs: Math.min(240, Math.max(1, Math.round(min))) * 60_000 });
+  },
+  /** «Hoy es día malo»: las metas de hoy bajan (y la actividad quieta se ajusta). */
+  setBadDay(on: boolean) {
+    const s = settings();
+    if (!s) return;
+    const today = appDay();
+    const list = (s.badDays ?? []).filter((d) => d !== today);
+    if (on) list.push(today);
+    actions.updateSettings({ badDays: list.sort().slice(-120) });
+    const t = view.t;
+    if (t && t.runningSince === null && t.elapsedMs === 0 && isActivityTimer(t) && t.act) setT({ ...t, durationMs: actTarget(s, t.act, on) * 60_000 });
   },
   setStrict(strict: boolean) {
     const t = view.t;
@@ -383,7 +457,7 @@ export const timer = {
       setT(next);
     }
     if (remainingMs(t, Date.now()) <= 0) complete();
-    else if (s.keepAwake) void keepScreenOn(true);
+    else if (wantsAwake(t, s)) void keepScreenOn(true);
   },
   /** Cambiaste el sonido de fondo en Ajustes mientras corre. */
   refreshSound() {

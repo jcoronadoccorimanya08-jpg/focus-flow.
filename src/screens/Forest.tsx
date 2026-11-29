@@ -4,7 +4,9 @@ import { Icon } from '../components/Icon';
 import { TreeArt } from '../components/TreeArt';
 import { ConfirmDialog, ScreenHeader, Segmented, Sheet } from '../components/ui';
 import { addDays, addMonths, formatLong, rangeDates, weekday, type ISODate } from '../lib/dates';
-import { activeSubjects, counted, goalMinutes, hm, hours, laPazHour, minutesOn, sessionsOn, totals, treeOf, TREE_STAGES } from '../lib/engine';
+import { activeSubjects, counted, goalOn, hm, hours, isStudy, laPazHour, minutesOn, sessionsOn, totals, treeOf, TREE_STAGES } from '../lib/engine';
+import { ACTIVITIES, activityDef } from '../lib/config';
+import type { ActivityId } from '../lib/types';
 import { toast } from '../lib/feedback';
 import { actions } from '../lib/store';
 import type { AppState, Session } from '../lib/types';
@@ -156,7 +158,7 @@ function DayDetail({ state, day }: { state: AppState; day: ISODate }) {
             {tree.emoji} {tree.label}
           </b>
           <p className="muted">
-            {hm(mins)} · {list.filter((s) => counted(s) > 0).length} sesiones · meta {Math.min(100, Math.round((mins / goalMinutes(state.settings)) * 100))} %
+            {hm(mins)} de estudio · {list.filter((s) => counted(s) > 0).length} sesiones · meta {Math.min(100, Math.round((mins / goalOn(state, day)) * 100))} %
           </p>
         </div>
       </div>
@@ -165,6 +167,7 @@ function DayDetail({ state, day }: { state: AppState; day: ISODate }) {
         {list.map((x) => {
           const sub = state.subjects.find((s) => s.id === x.subjectId);
           const h = laPazHour(x.start);
+          const a = x.act && x.act !== 'estudio' ? activityDef(x.act) : null;
           return (
             <div key={x.id} className="ses">
               <div className="ses-row">
@@ -172,11 +175,12 @@ function DayDetail({ state, day }: { state: AppState; day: ISODate }) {
                 <span className="ses-txt">
                   <b>
                     {x.withered ? '🥀 ' : ''}
+                    {a ? `${a.emoji} ${a.label}${x.act === 'lectura' && !x.subjectId ? ' libre' : ''} · ` : ''}
                     {hm(x.minutes)}
                     {sub ? <span className={`chip s${sub.color}`}>{sub.name}</span> : null}
                   </b>
                   <span>
-                    {x.topic ? `${x.done ? '✅' : '•'} ${x.topic}` : x.manual ? 'Agregada a mano' : 'Sin tema'}
+                    {x.topic ? `${x.done ? '✅' : '•'} ${x.topic}` : x.manual ? 'Agregada a mano' : a ? (isStudy(x) ? 'Cuenta para tu arbolito' : 'No cuenta para tu arbolito') : 'Sin tema'}
                     {x.edited ? ' · corregida' : ''}
                   </span>
                 </span>
@@ -218,6 +222,7 @@ function EditSession({ state, s, onDone, onDelete }: { state: AppState; s: Sessi
   const [topic, setTopic] = useState(s.topic ?? '');
   const [sub, setSub] = useState(s.subjectId ?? '');
   const [done, setDone] = useState(Boolean(s.done));
+  const [act, setAct] = useState<ActivityId>(s.act ?? 'estudio');
   const n = Number(min.replace(',', '.'));
   const ok = Number.isFinite(n) && n >= 0 && n <= 24 * 60;
   return (
@@ -226,20 +231,21 @@ function EditSession({ state, s, onDone, onDelete }: { state: AppState; s: Sessi
       onSubmit={(e) => {
         e.preventDefault();
         if (!ok) return;
-        actions.updateSession(s.id, { minutes: Math.round(n * 10) / 10, topic: topic.trim(), subjectId: sub || undefined, done });
+        actions.updateSession(s.id, { minutes: Math.round(n * 10) / 10, topic: topic.trim(), subjectId: sub || undefined, done, act });
         toast(n !== s.minutes ? `Corregida: ${hm(n)}.` : 'Guardado.', 'success');
         onDone();
       }}
     >
+      <ActivitySelect value={act} onChange={setAct} />
       <label className="lbl-field">
-        <span>Minutos que de verdad estudiaste</span>
+        <span>Minutos que de verdad {act === 'estudio' ? 'estudiaste' : 'hiciste'}</span>
         <input className="field" inputMode="decimal" value={min} onChange={(e) => setMin(e.target.value)} />
       </label>
       <p className="fine">¿Dejaste el reloj corriendo? Escribe solo lo que estudiaste: el resto se borra y tu arbolito se ajusta.</p>
       <label className="lbl-field">
         <span>Materia</span>
         <select className="field" value={sub} onChange={(e) => setSub(e.target.value)}>
-          <option value="">Sin materia</option>
+          <option value="">{act === 'lectura' ? 'Libre (tu libro)' : 'Sin materia'}</option>
           {state.subjects.map((x) => (
             <option key={x.id} value={x.id}>
               {x.name}
@@ -286,8 +292,10 @@ function AddSession({ state, day, onDone }: { state: AppState; day: ISODate; onD
   const [time, setTime] = useState('10:00');
   const [sub, setSub] = useState(state.settings.lastSubjectId ?? '');
   const [topic, setTopic] = useState('');
+  const [act, setAct] = useState<ActivityId>('estudio');
   const n = Number(min.replace(',', '.'));
   const ok = Number.isFinite(n) && n > 0 && n <= 12 * 60;
+  const withSubject = act === 'estudio' || act === 'lectura' || act === 'anki';
   return (
     <form
       className="stack card add-ses"
@@ -295,11 +303,14 @@ function AddSession({ state, day, onDone }: { state: AppState; day: ISODate; onD
         e.preventDefault();
         if (!ok) return;
         const start = new Date(`${day}T${time}:00-04:00`).toISOString();
-        actions.addSession({ date: day, start, minutes: Math.round(n * 10) / 10, planned: Math.round(n * 10) / 10, manual: true, ...(sub ? { subjectId: sub } : {}), ...(topic.trim() ? { topic: topic.trim() } : {}) });
-        toast(`+${hm(n)} en tu arbolito 🌱`, 'success');
+        const subjectId = withSubject && sub ? sub : undefined;
+        actions.addSession({ date: day, start, minutes: Math.round(n * 10) / 10, planned: Math.round(n * 10) / 10, manual: true, act, ...(subjectId ? { subjectId } : {}), ...(topic.trim() && withSubject ? { topic: topic.trim() } : {}) });
+        const d = activityDef(act);
+        toast(act === 'estudio' || act === 'anki' || (act === 'lectura' && subjectId) ? `+${hm(n)} en tu arbolito 🌱` : `${d.emoji} +${hm(n)} de ${d.label.toLowerCase()}`, 'success');
         onDone();
       }}
     >
+      <ActivitySelect value={act} onChange={setAct} />
       <div className="two">
         <label className="lbl-field">
           <span>Minutos</span>
@@ -310,21 +321,25 @@ function AddSession({ state, day, onDone }: { state: AppState; day: ISODate; onD
           <input className="field" type="time" value={time} onChange={(e) => setTime(e.target.value || time)} />
         </label>
       </div>
-      <label className="lbl-field">
-        <span>Materia</span>
-        <select className="field" value={sub} onChange={(e) => setSub(e.target.value)}>
-          <option value="">Sin materia</option>
-          {activeSubjects(state).map((x) => (
-            <option key={x.id} value={x.id}>
-              {x.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="lbl-field">
-        <span>Tema (opcional)</span>
-        <input className="field" value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={120} />
-      </label>
+      {withSubject && (
+        <>
+          <label className="lbl-field">
+            <span>Materia</span>
+            <select className="field" value={sub} onChange={(e) => setSub(e.target.value)}>
+              <option value="">{act === 'lectura' ? 'Libre (tu libro)' : 'Sin materia'}</option>
+              {activeSubjects(state).map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="lbl-field">
+            <span>Tema (opcional)</span>
+            <input className="field" value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={120} />
+          </label>
+        </>
+      )}
       <div className="btn-row">
         <button type="submit" className="btn primary" disabled={!ok}>
           Agregar
@@ -334,5 +349,21 @@ function AddSession({ state, day, onDone }: { state: AppState; day: ISODate; onD
         </button>
       </div>
     </form>
+  );
+}
+
+/** ¿Qué fue? Estudio, lectura, ejercicio, meditar, Anki o café-siesta. */
+function ActivitySelect({ value, onChange }: { value: ActivityId; onChange: (a: ActivityId) => void }) {
+  return (
+    <label className="lbl-field">
+      <span>¿Qué fue?</span>
+      <select className="field" value={value} onChange={(e) => onChange(e.target.value as ActivityId)}>
+        {ACTIVITIES.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.emoji} {a.label}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

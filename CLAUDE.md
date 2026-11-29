@@ -6,7 +6,7 @@ PWA de estudio (Pomodoro) para usar en la laptop (Windows, instalada desde Chrom
 
 - **El repositorio y el sitio son públicos.** Nunca pongas en el código, commits o issues datos de la persona: sus materias, temas, horarios, nombre ni respaldos.
 - Las apps comparten el mismo sitio (mismo origen): las llaves empiezan con `focusflow.` y la base IndexedDB es `focusflow-v1`. Nunca leas ni borres llaves de otra app.
-- Datos **solo cifrados** (`src/lib/store.ts`): AES-GCM con una llave al azar del dispositivo, no extraíble, guardada en IndexedDB. Sin patrón (pedido: que abra al instante). Sin cifrar solo el tema (`focusflow.theme`), el aviso de instalación, los metadatos de sincronización y, para Val Q, `focusflow.dias` (solo números).
+- Datos **solo cifrados** (`src/lib/store.ts`): AES-GCM con una llave al azar del dispositivo, no extraíble, guardada en IndexedDB. Sin patrón (pedido: que abra al instante). Sin cifrar solo el tema (`focusflow.theme`), el aviso de instalación, los metadatos de sincronización y, para Val Q, `focusflow.dias` (solo números: por día, minutos de estudio `m`, meta `meta`, minutos por actividad `a` —`lec`, `lecU`, `gym`, `med`, `anki`— y siestas `nap` con hora y minutos; nunca materias ni temas).
 - Sin analítica ni librerías externas: la única conexión a internet es la sincronización cifrada (`src/lib/sync.ts`, `src/lib/syncSetup.ts`, Supabase `atusufrroqtbbuffzjrw`, funciones `put_blob`/`get_blob`; llave publishable en el código, la secreta nunca). Un dispositivo recién vinculado nunca pisa la nube; si los dos cambiaron, se juntan (`src/lib/merge.ts`).
 - Los sonidos (alarma y fondo) se generan con Web Audio (`src/lib/audio.ts`): sin archivos ni internet.
 
@@ -14,6 +14,10 @@ PWA de estudio (Pomodoro) para usar en la laptop (Windows, instalada desde Chrom
 
 - Español de Bolivia, directo, cálido y **sin culpa**.
 - **El día cambia a las 00:00** de La Paz (`appDay`). Una sesión cuenta para el día en que empezó.
+- **Actividades** (desde la 1.3, `ACTIVITIES` en `config.ts`, `Session.act`): Estudio (el Pomodoro de siempre, con pausas y Flow), Lectura (con materia = de la U; sin materia = «Libre», tu libro), Ejercicio (con «Serie lista» y descanso entre series, `restSec`), Meditar (cuenco al empezar y al terminar), Anki y Café-siesta (20 min; la pantalla puede apagarse). Cada una tiene meta de día bueno y de día malo (`actGoals`, `actTarget`) y es una cuenta regresiva sin pausas ni estricto. **Solo el estudio de la U hace crecer el arbolito y cuenta para la meta** (estudio, Anki y lectura con materia: `isStudy`, `counted`); lo demás se ve en «Tus actividades».
+- **«Hoy es día malo»** (`settings.badDays`): las metas de ese día bajan y la de estudio pasa a un bloque (`goalOn`); la racha sigue.
+- **Reloj**: desde la hora muestra horas, minutos y segundos («1:22:05», `clockText`, tres tarjetas), así se ve que corre.
+- **Mini reloj flotante** (laptop, `src/components/MiniClock.tsx`): Document Picture-in-Picture de Chrome y Edge; queda encima de las otras ventanas y deja pausar o seguir.
 - **Pomodoro** (`src/lib/timer.ts`): trabajo, breve pausa y pausa larga (cada `untilLong` sesiones). El reloj corre con la hora real (`runningSince` + `elapsedMs`), así no se atrasa con la pantalla apagada y sobrevive a recargar la página. Preajustes 25-5-15, 15-3-9, 50-10-30.
 - **Libre o estricto** por sesión: en estricto, más de 10 s fuera de la app (`STRICT_AWAY_MS`) seca el arbolito; los minutos quedan anotados como `withered` y se pueden «salvar».
 - **¿Sigues ahí?**: con inicio automático, después de 2 vueltas seguidas sin que toques nada (`AUTO_CHAIN_LIMIT`), la siguiente sesión de trabajo no empieza sola.
@@ -29,7 +33,7 @@ PWA de estudio (Pomodoro) para usar en la laptop (Windows, instalada desde Chrom
 - **Alarmas** (`audio.ts`): despertador de campanilla, campanas, marimba, cristal, cuenco, pajaritos y bip; una para el fin del estudio (`alarm`) y otra para el fin de la pausa (`alarmBreak`), con reverberación generada. Fondo: lluvia, tormenta, río, olas, fogata, bosque, noche, viento y ruido suave.
 - **Alarma del teléfono** (Android, abierta desde Rachas): al correr el reloj, la página manda `{kind: 'timer', endsAt}` (`sendTimer`) y Rachas programa una alarma exacta (`FocusAlarm.kt`) que muestra un aviso con sonido de alarma que se repite, aunque estés en otra app o con la pantalla apagada. Pausar, reiniciar o terminar con la página despierta la cancela (`sendTimer(null)`); si sonó la del teléfono, la página no vuelve a sonar.
 - **Widget de Rachas** (`src/lib/widget.ts`, app `focusflow`): arbolito de hoy, minutos y meta, racha, la semana, repasos pendientes y próximo examen.
-- **Val Q** (`focusflow.dias`, solo números en este teléfono: minutos por día y si cumpliste la meta): Val Q marca solo el «Bloque profundo» con 25 min o más.
+- **Val Q** (`focusflow.dias`, solo números en este teléfono): Val Q marca solo el «Bloque profundo» (estudio 25 min o más), «Lectura», «Lectura de la U», «Gym», «Meditar» y «Anki» desde su mínimo, y anota la café-siesta en «Mi sueño».
 - Atajos (laptop): Espacio, R, S, F. Pantalla completa y pantalla siempre encendida (Wake Lock).
 - Botones de 48 px o más.
 
@@ -38,5 +42,6 @@ PWA de estudio (Pomodoro) para usar en la laptop (Windows, instalada desde Chrom
 - Fechas siempre en `America/La_Paz` (`src/lib/dates.ts`).
 - Reglas en `src/lib/engine.ts`, funciones puras con pruebas en `tests/`.
 - Estado `schema: 1` validado en `src/lib/sanitize.ts`. Si cambias el formato, sube `schema` y migra. Nunca pierdas una sesión.
+- **Versiones viejas en otro dispositivo** (`src/lib/compat.ts`): una versión que no conoce un campo nuevo lo borra al sincronizar. Por eso cada sesión nueva guarda `act` (también «estudio»), `badDays`/`actGoals`/`restSec` nunca se borran (se guardan vacíos) y, al recibir datos, `keepNewFields` recupera lo que falte de lo que ya había aquí. Si agregas otro campo, agrégalo ahí.
 - Estilos con los tokens de `src/styles/app.css` (temas `oscuro`, `luz`, `medianoche`, `arena`).
 - Antes de entregar: `npm run check`. Se publica copiando el build (`npx vite build --outDir ../jcoronadoccorimanya08-jpg.github.io/focus-flow --emptyOutDir`) a la carpeta `focus-flow/` del repositorio del sitio raíz.

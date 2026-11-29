@@ -7,6 +7,11 @@ export type FlipStyle = 'simple' | 'estandar' | 'pro';
 /** «flow»: cronómetro sin límite (para cuando estás inspirado). */
 export type Mode = 'work' | 'short' | 'long' | 'flow';
 export type Layout = 'auto' | 'horizontal' | 'vertical';
+/**
+ * Qué haces con el reloj (desde la 1.3). «estudio» es el Pomodoro de siempre (con pausas y Flow); las demás son
+ * una cuenta regresiva con su meta de día bueno y de día malo.
+ */
+export type ActivityId = 'estudio' | 'lectura' | 'ejercicio' | 'meditar' | 'anki' | 'siesta';
 /** Sonidos de la alarma (todos generados dentro de la app, sin internet). */
 export type AlarmSound = 'despertador' | 'marimba' | 'campanas' | 'cristal' | 'cuenco' | 'pajaros' | 'digital';
 /** Sonidos de fondo para estudiar (también generados dentro de la app). */
@@ -43,6 +48,17 @@ export interface Session {
   edited?: boolean;
   /** La agregaste a mano (estudiaste sin el reloj). */
   manual?: boolean;
+  /**
+   * Qué hiciste. Desde la 1.3 siempre se guarda (las de antes no lo tienen: eran estudio). Lectura con materia es
+   * de la U; sin materia, «Libre» (tu libro).
+   */
+  act?: ActivityId;
+}
+
+/** Meta de una actividad: minutos en un día bueno y en un día malo. */
+export interface ActivityGoal {
+  good: number;
+  bad: number;
 }
 
 export interface Settings {
@@ -83,6 +99,12 @@ export interface Settings {
   autoReviews: boolean;
   /** Última materia usada. */
   lastSubjectId?: string;
+  /** «Hoy es día malo»: esos días las metas bajan (se guardan los últimos 120). */
+  badDays?: ISODate[];
+  /** Tus metas por actividad (si no, las de config.ts). */
+  actGoals?: Partial<Record<ActivityId, ActivityGoal>>;
+  /** Ejercicio: segundos de descanso entre series. */
+  restSec?: number;
   startDate: ISODate;
   syncCode?: string;
   createdAt: string;
@@ -145,4 +167,6 @@ export interface TimerState {
   flowChecks?: number;
   /** Modo Flow: desde cuándo espera tu respuesta (ms). */
   flowAskSince?: number;
+  /** Actividad de esta vuelta (sin dato = estudio). */
+  act?: ActivityId;
 }

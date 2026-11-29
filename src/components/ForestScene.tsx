@@ -1,6 +1,6 @@
 import { forwardRef } from 'react';
 import { addDays, addMonths, rangeDates, weekday, type ISODate } from '../lib/dates';
-import { goalMinutes, hours, minutesOn } from '../lib/engine';
+import { goalOn, hours, minutesOn } from '../lib/engine';
 import type { AppState } from '../lib/types';
 import { DAY_FILLS, TreeArt } from './TreeArt';
 
@@ -26,7 +26,6 @@ export const ForestScene = forwardRef<SVGSVGElement, { state: AppState; month: s
   const lead = (weekday(first) + 6) % 7;
   const days = rangeDates(first, last < today ? last : today);
   const weeks = Math.ceil((lead + rangeDates(first, last).length) / 7);
-  const goal = goalMinutes(state.settings);
   let total = 0;
   let trees = 0;
   let goalDays = 0;
@@ -34,7 +33,7 @@ export const ForestScene = forwardRef<SVGSVGElement, { state: AppState; month: s
     const m = minutesOn(state, d);
     total += m;
     if (m > 0) trees++;
-    if (m >= goal) goalDays++;
+    if (m >= goalOn(state, d)) goalDays++;
     const idx = lead + Number(d.slice(8)) - 1;
     return { d, m, w: Math.floor(idx / 7), wd: idx % 7, dry: m === 0 && state.sessions.some((s) => s.date === d && s.withered) };
   });

@@ -2,12 +2,23 @@
  * Reglas de Focus Flow: funciones puras (sin pantalla), con pruebas en tests/.
  * El día cambia a las 00:00 de La Paz.
  */
+import { activityDef } from './config';
 import { addDays, diffDays, rangeDates, weekday, type ISODate } from './dates';
-import type { AppState, Exam, Mode, Review, Session, Settings, Subject, TimerState } from './types';
+import type { ActivityGoal, ActivityId, AppState, Exam, Mode, Review, Session, Settings, Subject, TimerState } from './types';
 
 // ---------------------------------------------------------------- Minutos
 
-export const counted = (s: Session): number => (s.withered ? 0 : Math.max(0, s.minutes));
+/**
+ * ¿Es estudio de la U? Estudio, Anki y la lectura con materia sí (hacen crecer tu arbolito y cuentan para tu
+ * meta). La lectura «Libre», el ejercicio, meditar y la siesta se anotan aparte.
+ */
+export function isStudyAct(act: ActivityId | undefined, subjectId?: string): boolean {
+  return !act || act === 'estudio' || act === 'anki' || (act === 'lectura' && Boolean(subjectId));
+}
+export const isStudy = (s: Session): boolean => isStudyAct(s.act, s.subjectId);
+
+/** Minutos de estudio que cuentan (las sesiones secas y las actividades que no son estudio no suman). */
+export const counted = (s: Session): number => (s.withered || !isStudy(s) ? 0 : Math.max(0, s.minutes));
 
 export function sessionsOn(state: AppState, day: ISODate): Session[] {
   return state.sessions.filter((s) => s.date === day).sort((a, b) => a.start.localeCompare(b.start));
@@ -22,9 +33,54 @@ export function goalMinutes(s: Settings): number {
   return Math.max(1, s.dailyGoal) * Math.max(1, s.work);
 }
 
-/** Sesiones del día que cuentan (no secas). */
+/** «Hoy es día malo»: ese día las metas bajan. */
+export const isBadDay = (s: Settings, day: ISODate): boolean => Boolean(s.badDays?.includes(day));
+
+/** La meta de una actividad (la tuya si la cambiaste en Ajustes). */
+export function actGoal(s: Settings, act: ActivityId): ActivityGoal {
+  const d = activityDef(act).goal;
+  const own = s.actGoals?.[act];
+  return { good: own?.good ?? d.good, bad: own?.bad ?? d.bad };
+}
+
+/** Minutos que pide una actividad hoy. Estudio: tu meta diaria (en un día malo, un bloque). */
+export function actTarget(s: Settings, act: ActivityId, bad: boolean): number {
+  if (act === 'estudio') return bad ? Math.min(goalMinutes(s), Math.max(1, s.work)) : goalMinutes(s);
+  const g = actGoal(s, act);
+  return Math.max(1, Math.round(bad ? g.bad : g.good));
+}
+
+/** Meta de estudio de ese día (baja si lo marcaste como día malo). */
+export function goalOn(state: AppState, day: ISODate): number {
+  return actTarget(state.settings, 'estudio', isBadDay(state.settings, day));
+}
+
+/** Minutos de una actividad en un día. En lectura: «libre» (tu libro) o «u» (con materia). */
+export function actMinutesOn(state: AppState, day: ISODate, act: ActivityId, part?: 'libre' | 'u'): number {
+  let sum = 0;
+  for (const s of state.sessions) {
+    if (s.date !== day || s.withered || (s.act ?? 'estudio') !== act) continue;
+    if (part === 'libre' && s.subjectId) continue;
+    if (part === 'u' && !s.subjectId) continue;
+    sum += Math.max(0, s.minutes);
+  }
+  return Math.round(sum * 10) / 10;
+}
+
+/** Las siestas de un día: a qué hora empezaron (La Paz) y cuánto duraron. */
+export function napsOn(state: AppState, day: ISODate): { at: string; min: number }[] {
+  return state.sessions
+    .filter((s) => s.date === day && s.act === 'siesta' && s.minutes > 0)
+    .sort((a, b) => a.start.localeCompare(b.start))
+    .map((s) => {
+      const h = laPazHour(s.start);
+      return { at: `${String(h.hour).padStart(2, '0')}:${String(h.minute).padStart(2, '0')}`, min: Math.round(s.minutes) };
+    });
+}
+
+/** Sesiones de estudio del día que cuentan (no secas). */
 export function doneSessionsOn(state: AppState, day: ISODate): number {
-  return state.sessions.filter((s) => s.date === day && !s.withered && s.minutes > 0).length;
+  return state.sessions.filter((s) => s.date === day && !s.withered && s.minutes > 0 && isStudy(s)).length;
 }
 
 // ---------------------------------------------------------------- El arbolito del día
@@ -63,11 +119,10 @@ export function treeOf(minutes: number): Tree {
 
 /** Días seguidos cumpliendo tu meta. Hoy, si todavía no la cumples, no corta. */
 export function streak(state: AppState, today: ISODate): number {
-  const goal = goalMinutes(state.settings);
   let d = today;
-  if (minutesOn(state, d) < goal) d = addDays(d, -1);
+  if (minutesOn(state, d) < goalOn(state, d)) d = addDays(d, -1);
   let n = 0;
-  while (d >= state.settings.startDate && minutesOn(state, d) >= goal) {
+  while (d >= state.settings.startDate && minutesOn(state, d) >= goalOn(state, d)) {
     n++;
     d = addDays(d, -1);
   }
@@ -75,11 +130,10 @@ export function streak(state: AppState, today: ISODate): number {
 }
 
 export function bestStreak(state: AppState, today: ISODate): number {
-  const goal = goalMinutes(state.settings);
   let best = 0;
   let run = 0;
   for (const d of rangeDates(firstDay(state), today)) {
-    if (minutesOn(state, d) >= goal) best = Math.max(best, ++run);
+    if (minutesOn(state, d) >= goalOn(state, d)) best = Math.max(best, ++run);
     else run = 0;
   }
   return best;
@@ -116,7 +170,6 @@ export interface Totals {
 export function totals(state: AppState, from: ISODate, to: ISODate): Totals {
   const start = from < firstDay(state) ? firstDay(state) : from;
   const days = to >= start ? rangeDates(start, to) : [];
-  const goal = goalMinutes(state.settings);
   let minutes = 0;
   let activeDays = 0;
   let goalDays = 0;
@@ -125,10 +178,10 @@ export function totals(state: AppState, from: ISODate, to: ISODate): Totals {
     const m = minutesOn(state, d);
     minutes += m;
     if (m > 0) activeDays++;
-    if (m >= goal) goalDays++;
+    if (m >= goalOn(state, d)) goalDays++;
     if (m > 0 && (!best || m > best.minutes)) best = { date: d, minutes: m };
   }
-  const inRange = state.sessions.filter((s) => s.date >= start && s.date <= to);
+  const inRange = state.sessions.filter((s) => s.date >= start && s.date <= to && isStudy(s));
   return {
     minutes,
     sessions: inRange.filter((s) => !s.withered && s.minutes > 0).length,
@@ -164,11 +217,10 @@ export interface HeatCell {
 
 /** Calendario de calor: semanas completas (lunes a domingo) que terminan en la de hoy. */
 export function heatmap(state: AppState, today: ISODate, weeks = 18): HeatCell[] {
-  const goal = goalMinutes(state.settings);
   const from = addDays(mondayOf(today), -7 * (weeks - 1));
   return rangeDates(from, addDays(mondayOf(today), 6)).map((date) => {
     const minutes = date > today ? 0 : minutesOn(state, date);
-    const f = minutes / goal;
+    const f = minutes / goalOn(state, date);
     const level = minutes <= 0 ? 0 : f >= 1 ? 4 : f >= 0.66 ? 3 : f >= 0.33 ? 2 : 1;
     return { date, minutes, level, future: date > today };
   });
@@ -267,6 +319,15 @@ export function hm(minutes: number): string {
   return r ? `${h} h ${r} min` : `${h} h`;
 }
 
+/** El reloj en texto: «25:00» y, desde la hora, «1:22:05» (con segundos, así se ve que corre). */
+export function clockText(ms: number): string {
+  const total = Math.max(0, Math.round(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const mm = String(Math.floor(total / 60) % 60).padStart(2, '0');
+  const ss = String(total % 60).padStart(2, '0');
+  return h ? `${h}:${mm}:${ss}` : `${String(Math.floor(total / 60)).padStart(2, '0')}:${ss}`;
+}
+
 /** «12,5 h» para totales grandes. */
 export function hours(minutes: number): string {
   return `${(Math.round((minutes / 60) * 10) / 10).toLocaleString('es-BO')} h`;
@@ -305,16 +366,30 @@ export function remainingMs(t: TimerState, now: number): number {
   return Math.max(0, t.durationMs - elapsedMs(t, now));
 }
 
+/** Una actividad que no es estudio (lectura, ejercicio, meditar, Anki o siesta): sin pausas ni Flow. */
+export const isActivityTimer = (t: Pick<TimerState, 'act'> | null | undefined): boolean => Boolean(t?.act && t.act !== 'estudio');
+
 /** Después de terminar una vuelta: qué sigue y cómo queda el ciclo. */
 export function afterFinish(t: TimerState, s: Settings): { mode: Mode; cycle: number } {
+  if (isActivityTimer(t)) return { mode: 'work', cycle: t.cycle };
   if (t.mode === 'flow') return { mode: 'flow', cycle: t.cycle };
   if (t.mode !== 'work') return { mode: 'work', cycle: t.mode === 'long' ? 0 : t.cycle };
   const cycle = t.cycle + 1;
   return cycle >= Math.max(1, s.untilLong) ? { mode: 'long', cycle } : { mode: 'short', cycle };
 }
 
-/** Un reloj nuevo y quieto en ese modo. */
-export function freshTimer(s: Settings, mode: Mode, cycle: number, keep?: Partial<TimerState>): TimerState {
+/**
+ * Un reloj nuevo y quieto en ese modo. Con una actividad que no es estudio (`keep.act`), es una cuenta regresiva
+ * de `actMin` minutos (su meta de hoy), sin modo estricto.
+ */
+export function freshTimer(s: Settings, mode: Mode, cycle: number, keep?: Partial<TimerState>, actMin?: number): TimerState {
+  const act = keep?.act;
+  if (act && act !== 'estudio') {
+    const t: TimerState = { mode: 'work', durationMs: Math.max(1, actMin ?? actGoal(s, act).good) * 60_000, runningSince: null, elapsedMs: 0, cycle, strict: false, autoChain: 0, act };
+    if ((act === 'lectura' || act === 'anki') && keep.subjectId) t.subjectId = keep.subjectId;
+    if ((act === 'lectura' || act === 'anki') && keep.topic) t.topic = keep.topic;
+    return t;
+  }
   return { mode, durationMs: modeMinutes(s, mode) * 60_000, runningSince: null, elapsedMs: 0, cycle, strict: keep?.strict ?? s.strict, subjectId: keep?.subjectId, topic: keep?.topic, autoChain: keep?.autoChain ?? 0 };
 }
 
