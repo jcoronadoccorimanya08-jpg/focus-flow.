@@ -11,6 +11,7 @@ import { useSyncExternalStore } from 'react';
 import { addDays, appDay, diffDays, rangeDates, type ISODate } from './dates';
 import { actMinutesOn, examStatus, goalOn, minutesOn, napsOn, reviewsDue, streak, treeOf, upcomingExams } from './engine';
 import type { AppState } from './types';
+import { sendToRojo } from './rojo';
 
 export interface WidgetFrame {
   today: ISODate;
@@ -228,6 +229,7 @@ function sendRaw(msg: string) {
 export function sendWidget(payload: WidgetPayload): void {
   last = JSON.stringify(payload);
   sendRaw(last);
+  sendToRojo(last);
 }
 
 // ---------- Alarma del teléfono (Rachas) ----------
