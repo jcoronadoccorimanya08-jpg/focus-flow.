@@ -197,36 +197,43 @@ test('Flow pasada la hora: el reloj muestra 1:22:05 (con segundos, no se congela
   await expect(page).toHaveTitle(/^1:22:0\d · Flow/);
 });
 
-test('actividades: lectura libre con día malo (15 min), aviso al terminar y números para Val Q', async ({ page }) => {
+test('1.4: lectura libre con día malo (10 min): suena en la meta, sigue contando y el extra se suma', async ({ page }) => {
   await open(page);
+  await expect(page.getByRole('radio', { name: /Anki/ })).toHaveCount(0);
   await page.getByRole('radio', { name: /Lectura/ }).click();
-  await expect(page.locator('.act-goal')).toContainText('30 min');
+  await expect(page.locator('.act-goal')).toContainText('15 min');
   await expect(page.getByLabel('¿Qué lees?')).toHaveValue('');
   await page.locator('.bad-day').getByRole('switch').check();
-  await expect(page.locator('.act-goal')).toContainText('15 min');
-  await expect(page.getByRole('timer')).toHaveAttribute('aria-label', /Lectura: faltan 15 minutos/);
+  await expect(page.locator('.act-goal')).toContainText('10 min');
+  await expect(page.getByRole('timer')).toHaveAttribute('aria-label', /Lectura: faltan 10 minutos/);
   await page.getByRole('button', { name: 'Inicio' }).click();
-  await page.clock.runFor(15 * 60_000 + 1000);
-  const dlg = page.locator('dialog[open]');
-  await expect(dlg).toContainText('¡Lectura lista!');
-  await expect(dlg).toContainText('+15 min');
-  await expect(dlg).toContainText('Val Q marca solo tu «Lectura»');
-  await dlg.getByRole('button', { name: 'Listo' }).click();
+  await page.clock.runFor(10 * 60_000 + 1000);
+  await expect(page.getByRole('status').filter({ hasText: '¡Meta lista! Si sigues, el extra se suma.' })).toBeVisible();
+  // No se cierra: el reloj sigue, ahora contando el extra.
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await page.clock.runFor(5 * 60_000);
+  await expect(page.locator('.extra-note')).toContainText('+5 min extra');
+  // Play y pausa también en el extra.
+  await page.getByRole('button', { name: 'Pausa' }).click();
+  await page.clock.runFor(10 * 60_000);
+  await expect(page.locator('.extra-note')).toContainText('+5 min extra');
+  await page.getByRole('button', { name: 'Seguir' }).click();
+  await page.getByRole('button', { name: 'Terminar y guardar (S)' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Guardado: +15 min de lectura' })).toBeVisible();
   // La lectura libre no hace crecer el arbolito (no es de la U), pero queda en tus actividades.
   await expect(page.locator('.today-line')).toContainText('0 min de estudio');
-  await expect(page.locator('.today-acts')).toContainText('📖 15/15 ✓');
+  await expect(page.locator('.today-acts')).toContainText('📖 15/10 ✓');
   const share = await page.evaluate(() => JSON.parse(localStorage.getItem('focusflow.dias') ?? '{}'));
   expect(share.days['2026-11-27']).toEqual({ m: 0, meta: false, a: { lec: 15 } });
-  // Sigue lista para otra lectura (sin pausas).
   await expect(page.getByRole('radio', { name: /Lectura/ })).toHaveAttribute('aria-checked', 'true');
 });
 
 test('ejercicio: descanso entre series con un toque; terminar antes guarda lo hecho', async ({ page }) => {
   await open(page);
   await page.getByRole('radio', { name: /Ejercicio/ }).click();
-  await expect(page.locator('.act-goal')).toContainText('60 min');
+  await expect(page.locator('.act-goal')).toContainText('30 min');
   await page.getByRole('button', { name: 'Cinco minutos menos' }).click();
-  await expect(page.locator('.act-goal')).toContainText('55 min');
+  await expect(page.locator('.act-goal')).toContainText('25 min');
   await page.getByRole('button', { name: 'Inicio' }).click();
   await page.clock.runFor(4 * 60_000);
   await page.getByRole('button', { name: '✓ Serie lista' }).click();
@@ -235,7 +242,7 @@ test('ejercicio: descanso entre series con un toque; terminar antes guarda lo he
   await expect(page.locator('.rest-left')).toContainText('1 serie');
   await page.clock.runFor(16 * 60_000);
   await page.getByRole('button', { name: 'Terminar y guardar (S)' }).click();
-  await expect(page.locator('.today-acts')).toContainText('🏋️ 21/60');
+  await expect(page.locator('.today-acts')).toContainText('🏋️ 21/30');
   // En el bosque se ve qué fue.
   await page.locator('.nav').getByRole('button', { name: 'Bosque' }).click();
   await page.getByRole('button', { name: /viernes 27 de noviembre/ }).click();

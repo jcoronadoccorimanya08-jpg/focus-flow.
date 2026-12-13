@@ -1938,3 +1938,9 @@ body:has(.focus.is-full) .banner {
 .focus.is-full .today-acts {
   display: none;
 }
+
+/* 1.4: tiempo extra de lectura y ejercicio */
+.extra-note {
+  color: var(--accent);
+  font-weight: 600;
+}

@@ -105,6 +105,8 @@ export interface Settings {
   actGoals?: Partial<Record<ActivityId, ActivityGoal>>;
   /** Ejercicio: segundos de descanso entre series. */
   restSec?: number;
+  /** 1.4: ya se pusieron las metas del plan (lectura 15, ejercicio 30). */
+  goals14?: boolean;
   startDate: ISODate;
   syncCode?: string;
   createdAt: string;
@@ -169,4 +171,6 @@ export interface TimerState {
   flowAskSince?: number;
   /** Actividad de esta vuelta (sin dato = estudio). */
   act?: ActivityId;
+  /** 1.4: cuándo llegaste a la meta (ms) en una actividad con tiempo extra; desde ahí el reloj cuenta el extra. */
+  overAt?: number;
 }

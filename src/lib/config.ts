@@ -106,16 +106,29 @@ export interface ActivityDef {
   done: string;
   /** El hábito de Val Q que marca (si hay). */
   valq?: string;
+  /** 1.4: al llegar a la meta suena, pero el reloj sigue y el tiempo extra se suma (lectura y ejercicio). */
+  extra?: boolean;
+  /** 1.4: ya no se elige (Anki salió del plan). Sus sesiones viejas se siguen viendo. */
+  hidden?: boolean;
 }
 
 export const ACTIVITIES: ActivityDef[] = [
   { id: 'estudio', label: 'Estudio', emoji: '📚', goal: { good: 0, bad: 25 }, done: '¡Sesión completada! 🌱', hint: 'Tu Pomodoro de siempre: hace crecer tu arbolito.', valq: 'Bloque profundo' },
-  { id: 'lectura', label: 'Lectura', emoji: '📖', goal: { good: 30, bad: 15 }, done: '¡Lectura lista! 📖', hint: 'Con materia es lectura de la U (crece tu arbolito); «Libre» es tu libro.', valq: 'Lectura' },
-  { id: 'ejercicio', label: 'Ejercicio', emoji: '🏋️', goal: { good: 60, bad: 20 }, done: '¡Ejercicio listo! 🏋️', hint: 'Al terminar cada serie toca «Serie lista» y te cuento el descanso.', valq: 'Gym' },
+  { id: 'lectura', label: 'Lectura', emoji: '📖', goal: { good: 15, bad: 10 }, done: '¡Meta de lectura lista! 📖', hint: 'Con materia es lectura de la U (crece tu arbolito); «Libre» es tu libro. Al llegar a tu meta puedes seguir: el extra se suma.', valq: 'Lectura', extra: true },
+  { id: 'ejercicio', label: 'Ejercicio', emoji: '🏋️', goal: { good: 30, bad: 15 }, done: '¡Meta de ejercicio lista! 🏋️', hint: 'Al terminar cada serie toca «Serie lista» y te cuento el descanso. Al llegar a tu meta puedes seguir: el extra se suma.', valq: 'Gym', extra: true },
   { id: 'meditar', label: 'Meditar', emoji: '🧘', goal: { good: 15, bad: 10 }, done: '¡Meditación lista! 🧘', hint: 'Suena un cuenco al empezar y al terminar. Solo respira.', valq: 'Meditar' },
-  { id: 'anki', label: 'Anki', emoji: '🧠', goal: { good: 20, bad: 10 }, done: '¡Anki listo! 🧠', hint: 'Tus tarjetas de hoy. Cuenta para tu arbolito.', valq: 'Anki' },
+  { id: 'anki', label: 'Anki', emoji: '🧠', goal: { good: 20, bad: 10 }, done: '¡Anki listo! 🧠', hint: 'Tus tarjetas de hoy. Cuenta para tu arbolito.', valq: 'Anki', hidden: true },
   { id: 'siesta', label: 'Café-siesta', emoji: '☕', goal: { good: 20, bad: 20 }, done: '¡Arriba! ☕ Terminó tu café-siesta', hint: 'Toma tu café y acuéstate ya: hace efecto justo cuando suena la alarma.', valq: 'Mi sueño (siesta)' },
 ];
+
+/** Lo que se puede elegir arriba del reloj (sin Anki desde la 1.4). */
+export const PICKABLE = ACTIVITIES.filter((a) => !a.hidden);
+
+/** 1.4: metas del plan de vacaciones (se ponen una vez; después las cambias en Ajustes si quieres). */
+export const GOALS_14 = { lectura: { good: 15, bad: 10 }, ejercicio: { good: 30, bad: 15 } } as const;
+
+/** Tope del tiempo extra: la vuelta entera no pasa de 4 horas. */
+export const EXTRA_CAP_MIN = 240;
 
 export const activityDef = (id: ActivityId | undefined): ActivityDef => ACTIVITIES.find((a) => a.id === (id ?? 'estudio')) ?? ACTIVITIES[0]!;
 

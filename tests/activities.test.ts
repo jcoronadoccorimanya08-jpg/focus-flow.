@@ -47,9 +47,11 @@ describe('actividades', () => {
 
   it('metas de día bueno y de día malo (y las tuyas si las cambias)', () => {
     const s = st();
-    expect(actTarget(s.settings, 'lectura', false)).toBe(30);
-    expect(actTarget(s.settings, 'lectura', true)).toBe(15);
-    expect(actTarget(s.settings, 'ejercicio', true)).toBe(20);
+    // 1.4 (plan de vacaciones): lectura 15 min y ejercicio 30 min.
+    expect(actTarget(s.settings, 'lectura', false)).toBe(15);
+    expect(actTarget(s.settings, 'lectura', true)).toBe(10);
+    expect(actTarget(s.settings, 'ejercicio', false)).toBe(30);
+    expect(actTarget(s.settings, 'ejercicio', true)).toBe(15);
     expect(actTarget(s.settings, 'estudio', false)).toBe(100);
     expect(actTarget(s.settings, 'estudio', true)).toBe(25);
     const mine = st([], { actGoals: { ejercicio: { good: 45, bad: 20 } } });
@@ -108,7 +110,7 @@ describe('guardar y sincronizar', () => {
     ]);
     expect(a!.act).toBe('lectura');
     expect(b!.act).toBeUndefined();
-    const set = sanitizeSettings({ badDays: ['2026-11-10', 'mal', '2026-11-10'], actGoals: { lectura: { good: 30, bad: 50 }, estudio: { good: 1, bad: 1 }, nada: 3 }, restSec: 5 });
+    const set = sanitizeSettings({ goals14: true, badDays: ['2026-11-10', 'mal', '2026-11-10'], actGoals: { lectura: { good: 30, bad: 50 }, estudio: { good: 1, bad: 1 }, nada: 3 }, restSec: 5 });
     expect(set.badDays).toEqual(['2026-11-10']);
     expect(set.actGoals).toEqual({ lectura: { good: 30, bad: 30 } });
     expect(set.restSec).toBe(15);

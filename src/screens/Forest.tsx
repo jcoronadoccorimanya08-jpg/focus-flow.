@@ -358,7 +358,7 @@ function ActivitySelect({ value, onChange }: { value: ActivityId; onChange: (a: 
     <label className="lbl-field">
       <span>¿Qué fue?</span>
       <select className="field" value={value} onChange={(e) => onChange(e.target.value as ActivityId)}>
-        {ACTIVITIES.map((a) => (
+        {ACTIVITIES.filter((a) => !a.hidden || a.id === value).map((a) => (
           <option key={a.id} value={a.id}>
             {a.emoji} {a.label}
           </option>

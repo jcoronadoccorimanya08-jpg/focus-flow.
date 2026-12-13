@@ -2,7 +2,7 @@
  * Valida lo que entra (lo guardado, un respaldo o lo que llega de tu otro dispositivo).
  * Lo que no sirve se descarta sin romper lo demás. Nunca se pierde una sesión válida.
  */
-import { defaultSettings } from './config';
+import { defaultSettings, GOALS_14 } from './config';
 import { isValidISODate, todayISO } from './dates';
 import type { ActivityGoal, ActivityId, AlarmSound, Ambient, AppState, Exam, Review, FlipStyle, Layout, Mode, Session, Settings, Subject, ThemeName, TimerState } from './types';
 
@@ -77,6 +77,9 @@ export function sanitizeSettings(v: unknown): Settings {
   if (Array.isArray(o.badDays)) s.badDays = bad;
   const goals = sanitizeGoals(o.actGoals);
   if (goals) s.actGoals = goals;
+  // 1.4 (plan de vacaciones): lectura 15 min y ejercicio 30 min, una sola vez. Después manda lo que elijas.
+  if (o.goals14 !== true) s.actGoals = { ...s.actGoals, lectura: { ...GOALS_14.lectura }, ejercicio: { ...GOALS_14.ejercicio } };
+  s.goals14 = true;
   if (typeof o.restSec === 'number') s.restSec = int(o.restSec, 15, 600, 90);
   if (typeof o.syncCode === 'string' && /^[a-z0-9-]{16,120}$/.test(o.syncCode)) s.syncCode = o.syncCode;
   return s;
@@ -178,6 +181,7 @@ export function sanitizeTimer(v: unknown, s: Settings): TimerState | null {
   if (typeof v.awaySince === 'number' && Number.isFinite(v.awaySince)) t.awaySince = v.awaySince;
   if (typeof v.flowChecks === 'number') t.flowChecks = int(v.flowChecks, 0, 50, 0);
   if (typeof v.flowAskSince === 'number' && Number.isFinite(v.flowAskSince)) t.flowAskSince = v.flowAskSince;
+  if (typeof v.overAt === 'number' && Number.isFinite(v.overAt)) t.overAt = v.overAt;
   if (ACTS.includes(v.act as ActivityId) && v.act !== 'estudio') {
     t.act = v.act as ActivityId;
     t.mode = 'work';

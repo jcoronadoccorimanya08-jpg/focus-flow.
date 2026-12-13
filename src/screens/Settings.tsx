@@ -95,7 +95,7 @@ export function SettingsScreen({ state }: { state: AppState }) {
 
       <SectionTitle>Actividades (minutos)</SectionTitle>
       <section className="card rows">
-        {ACTIVITIES.filter((a) => a.id !== 'estudio' && a.id !== 'siesta').map((a) => {
+        {ACTIVITIES.filter((a) => a.id !== 'estudio' && a.id !== 'siesta' && !a.hidden).map((a) => {
           const g = actGoal(s, a.id);
           const put = (patch: Partial<typeof g>) => {
             const next = { ...g, ...patch };

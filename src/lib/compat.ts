@@ -8,7 +8,7 @@
  */
 import type { AppState, Settings } from './types';
 
-const NEW_SETTINGS = ['badDays', 'actGoals', 'restSec'] as const satisfies readonly (keyof Settings)[];
+const NEW_SETTINGS = ['badDays', 'actGoals', 'restSec', 'goals14'] as const satisfies readonly (keyof Settings)[];
 
 export function keepNewFields(remote: AppState, local: AppState | null | undefined): AppState {
   if (!local) return remote;

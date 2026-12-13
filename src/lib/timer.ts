@@ -4,14 +4,16 @@
  */
 import { useSyncExternalStore } from 'react';
 import { cancelAlarm, keepAlive, planAlarm, ringNow, setAmbient, stopAmbient, unlockAudio } from './audio';
-import { activityDef, MODE_LABEL } from './config';
+import { activityDef, EXTRA_CAP_MIN, MODE_LABEL } from './config';
 import { appDay } from './dates';
 import { keepScreenOn, systemNotify, vibrate } from './device';
-import { actTarget, afterFinish, clockText, AUTO_CHAIN_LIMIT, elapsedMs, FLOW_ANSWER_MS, FLOW_CHECK_MS, flowCheckDue, freshTimer, hm, isActivityTimer, isBadDay, isFocus, minutesOn, modeMinutes, remainingMs, STRICT_AWAY_MS, treeOf } from './engine';
+import { actTarget, afterFinish, clockText, AUTO_CHAIN_LIMIT, elapsedMs, extraCapped, hasExtra, FLOW_ANSWER_MS, FLOW_CHECK_MS, flowCheckDue, freshTimer, hm, isActivityTimer, isBadDay, isFocus, minutesOn, modeMinutes, remainingMs, STRICT_AWAY_MS, treeOf } from './engine';
 import { toast } from './feedback';
 import { actions, getState, loadTimer, saveTimer } from './store';
 import type { ActivityId, AlarmSound, Mode, Settings, TimerState } from './types';
 import { hasNativeAlarm, sendTimer } from './widget';
+
+const EXTRA_CAP_MS = EXTRA_CAP_MIN * 60_000;
 
 export interface Finished {
   /** «activity»: terminó una actividad que no es estudio (lectura, ejercicio, meditar, Anki o siesta). */
@@ -96,7 +98,7 @@ const wantsAwake = (t: TimerState, s: Settings) => s.keepAwake && t.act !== 'sie
 
 /** La alarma del teléfono (Rachas) para cuando termina esta vuelta o, en Flow, para el próximo «¿Sigues?». */
 function planNative(t: TimerState, s: Settings) {
-  if (t.runningSince === null) return;
+  if (t.runningSince === null || t.overAt) return;
   const done = t.runningSince - t.elapsedMs;
   if (t.mode === 'flow') {
     const at = done + ((t.flowChecks ?? 0) + 1) * FLOW_CHECK_MS;
@@ -106,7 +108,7 @@ function planNative(t: TimerState, s: Settings) {
   const end = done + t.durationMs;
   if (isActivityTimer(t)) {
     const a = activityDef(t.act);
-    sendTimer(end + 1500, a.done, t.act === 'siesta' ? 'El café ya hizo efecto: ¡a darle!' : `+${hm(Math.round(t.durationMs / 60_000))} de ${a.label.toLowerCase()}. ¡Bien ahí!`);
+    sendTimer(end + 1500, a.done, t.act === 'siesta' ? 'El café ya hizo efecto: ¡a darle!' : hasExtra(t) ? `+${hm(Math.round(t.durationMs / 60_000))} de ${a.label.toLowerCase()}. Si sigues, el extra se suma.` : `+${hm(Math.round(t.durationMs / 60_000))} de ${a.label.toLowerCase()}. ¡Bien ahí!`);
     return;
   }
   const nx = afterFinish(t, s);
@@ -119,8 +121,9 @@ function engage(t: TimerState) {
   const s = settings();
   if (!s || t.runningSince === null) return;
   const end = t.runningSince + (t.durationMs - t.elapsedMs);
-  if (t.mode === 'flow') cancelAlarm();
-  else planAlarm(end, alarmOf(t, s), s.volume, s.repeatAlarm && !isAutoNext(t, s));
+  if (t.mode === 'flow' || t.overAt) cancelAlarm();
+  // Con tiempo extra suena una sola vez (sin repetir): el reloj sigue y no hace falta tocar «Listo».
+  else planAlarm(end, alarmOf(t, s), s.volume, hasExtra(t) ? false : s.repeatAlarm && !isAutoNext(t, s));
   keepAlive(true);
   if (isFocus(t.mode) || s.ambientInBreaks) setAmbient(s.ambient, s.ambientVolume);
   else stopAmbient();
@@ -160,6 +163,15 @@ function tick() {
       return;
     }
   }
+  if (hasExtra(t)) {
+    if (extraCapped(t, now)) complete();
+    else if (!t.overAt && remainingMs(t, now) <= 0) reachGoal(t);
+    else {
+      emit({});
+      title();
+    }
+    return;
+  }
   if (remainingMs(t, now) <= 0) complete();
   else {
     emit({});
@@ -179,7 +191,12 @@ export async function initTimer(): Promise<void> {
     // Volviste (o se recargó la página) con el reloj corriendo.
     if (isFocus(t.mode) && t.strict && t.awaySince && Date.now() - t.awaySince > STRICT_AWAY_MS) wither();
     else if (t.mode === 'flow' && t.flowAskSince && Date.now() - t.flowAskSince > FLOW_ANSWER_MS) flowTimeout();
-    else if (remainingMs(t, Date.now()) <= 0) complete(true);
+    else if (hasExtra(t) && !extraCapped(t, Date.now())) {
+      // Lectura o ejercicio pasados de la meta: el extra sigue contando (sin volver a sonar).
+      if (!t.overAt && remainingMs(t, Date.now()) <= 0) t = { ...t, overAt: t.runningSince + (t.durationMs - t.elapsedMs) };
+      setT(t);
+      engage(t);
+    } else if (remainingMs(t, Date.now()) <= 0) complete(true);
     else engage(t);
   }
   title();
@@ -253,6 +270,22 @@ function record(t: TimerState, minutes: number, extra: { withered?: boolean } = 
   });
 }
 
+/**
+ * 1.4: lectura o ejercicio llegaron a su meta. Suena una vez, avisa y el reloj sigue: el tiempo extra se suma
+ * hasta que toques ✓ (o hasta 4 horas).
+ */
+function reachGoal(t: TimerState) {
+  const s = settings();
+  if (!s || t.runningSince === null) return;
+  const end = t.runningSince + (t.durationMs - t.elapsedMs);
+  const a = activityDef(t.act);
+  if (s.vibrate) vibrate([300, 150, 300]);
+  if (s.notify) void systemNotify(a.done, 'Si sigues, el tiempo extra se suma. Toca ✓ para guardar.');
+  sendTimer(null);
+  setT({ ...t, overAt: end });
+  toast(`${a.emoji} ¡Meta lista! Si sigues, el extra se suma.`, 'reward');
+}
+
 function complete(silentBecauseLate = false) {
   const s = settings();
   const t = view.t;
@@ -268,7 +301,8 @@ function complete(silentBecauseLate = false) {
   let sessionId: string | undefined;
   let minutes: number | undefined;
   if (isFocus(t.mode)) {
-    minutes = t.durationMs / 60_000;
+    // Con tiempo extra (lectura, ejercicio) se guarda todo lo que corrió, hasta el tope.
+    minutes = hasExtra(t) ? Math.min(elapsedMs(t, Date.now()), EXTRA_CAP_MS) / 60_000 : t.durationMs / 60_000;
     sessionId = record(t, minutes);
   }
   const done = Boolean(isFocus(t.mode) && s.autoCheck);

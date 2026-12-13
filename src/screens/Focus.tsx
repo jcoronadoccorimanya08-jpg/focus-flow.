@@ -6,10 +6,10 @@ import { canMiniClock, MiniClock, useMiniClock } from '../components/MiniClock';
 import { TreeArt } from '../components/TreeArt';
 import { Segmented, Switch } from '../components/ui';
 import { previewAlarm, unlockAudio } from '../lib/audio';
-import { ACTIVITIES, activityDef, AMBIENTS, DEFAULT_REST_SEC, MODE_LABEL, PAUSE_TIPS } from '../lib/config';
+import { activityDef, AMBIENTS, PICKABLE, DEFAULT_REST_SEC, MODE_LABEL, PAUSE_TIPS } from '../lib/config';
 import type { ISODate } from '../lib/dates';
 import { toggleFullscreen, vibrate } from '../lib/device';
-import { actMinutesOn, actTarget, activeSubjects, doneSessionsOn, elapsedMs, FLOW_CHECK_MS, goalOn, hm, isActivityTimer, isBadDay, isFocus, isStudyAct, minutesOn, napsOn, remainingMs, treeOf } from '../lib/engine';
+import { actMinutesOn, actTarget, activeSubjects, doneSessionsOn, elapsedMs, extraMs, hasExtra, FLOW_CHECK_MS, goalOn, hm, isActivityTimer, isBadDay, isFocus, isStudyAct, minutesOn, napsOn, remainingMs, treeOf } from '../lib/engine';
 import { toast } from '../lib/feedback';
 import { actions } from '../lib/store';
 import { flowAsking, timer, timerLabel, useTimer } from '../lib/timer';
@@ -73,7 +73,10 @@ export function FocusScreen({ state, today, active }: { state: AppState; today: 
   const act: ActivityId = t.act ?? 'estudio';
   const def = activityDef(act);
   const bad = isBadDay(s, today);
-  const progress = flow ? (ran % FLOW_CHECK_MS) / FLOW_CHECK_MS : t.durationMs ? Math.min(1, ran / t.durationMs) : 0;
+  // 1.4: lectura y ejercicio pasados de la meta muestran el extra, contando para arriba.
+  const extra = extraMs(t, now);
+  const over = hasExtra(t) && ran >= t.durationMs;
+  const progress = over ? 1 : flow ? (ran % FLOW_CHECK_MS) / FLOW_CHECK_MS : t.durationMs ? Math.min(1, ran / t.durationMs) : 0;
   const idle = !running && t.elapsedMs === 0;
   const done = doneSessionsOn(state, today);
   const todayMin = minutesOn(state, today);
@@ -98,7 +101,7 @@ export function FocusScreen({ state, today, active }: { state: AppState; today: 
     <main className={`screen focus layout-${s.layout} ${full ? 'is-full' : ''} mode-${t.mode}`} style={{ ['--clock-scale' as string]: String(s.size / 100) }}>
       <section className="focus-main">
         <div className="acts" role="radiogroup" aria-label="¿Qué vas a hacer?">
-          {ACTIVITIES.map((a) => (
+          {[...PICKABLE, ...(def.hidden ? [def] : [])].map((a) => (
             <button
               key={a.id}
               type="button"
@@ -135,11 +138,15 @@ export function FocusScreen({ state, today, active }: { state: AppState; today: 
         )}
 
         <div className={`clock-wrap ${running ? 'running' : ''}`}>
-          <FlipClock ms={flow ? ran : rem} up={flow} flip={s.flip} label={timerLabel(t)} />
+          <FlipClock ms={flow ? ran : over ? extra : rem} up={flow || over} flip={s.flip} label={over ? `Extra de ${def.label.toLowerCase()}` : timerLabel(t)} />
           <div className="clock-bar" role="progressbar" aria-label="Avance de esta vuelta" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)}>
             <i style={{ width: `${progress * 100}%` }} />
           </div>
-          {activity ? (
+          {over ? (
+            <p className="fine flow-note extra-note" role="status">
+              ✅ Meta de {hm(Math.round(t.durationMs / 60_000))} lista. Llevas +{hm(Math.floor(extra / 60_000))} extra: se suma. Toca ✓ para guardar.
+            </p>
+          ) : activity ? (
             <p className="fine flow-note">{def.hint}</p>
           ) : flow ? (
             <p className="fine flow-note">🌊 Sin límite: te pregunto cada 50 minutos si sigues. Cuando quieras, toca «Terminar».</p>
@@ -549,7 +556,7 @@ function RestTimer({ s }: { s: Settings }) {
 function TodayActivities({ state, today, t, ran, bad }: { state: AppState; today: ISODate; t: TimerState; ran: number; bad: boolean }) {
   const s = state.settings;
   const live = (a: ActivityId, part?: 'libre') => (t.runningSince !== null && t.act === a && (part !== 'libre' || !t.subjectId) ? ran / 60_000 : 0);
-  const items = (['lectura', 'ejercicio', 'meditar', 'anki'] as ActivityId[]).map((a) => {
+  const items = (['lectura', 'ejercicio', 'meditar'] as ActivityId[]).map((a) => {
     const min = (a === 'lectura' ? actMinutesOn(state, today, a, 'libre') + live(a, 'libre') : actMinutesOn(state, today, a) + live(a));
     const target = actTarget(s, a, bad);
     return { a, min: Math.floor(min), target, ok: min >= target };

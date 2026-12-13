@@ -2,7 +2,7 @@
  * Reglas de Focus Flow: funciones puras (sin pantalla), con pruebas en tests/.
  * El día cambia a las 00:00 de La Paz.
  */
-import { activityDef } from './config';
+import { activityDef, EXTRA_CAP_MIN } from './config';
 import { addDays, diffDays, rangeDates, weekday, type ISODate } from './dates';
 import type { ActivityGoal, ActivityId, AppState, Exam, Mode, Review, Session, Settings, Subject, TimerState } from './types';
 
@@ -366,7 +366,18 @@ export function remainingMs(t: TimerState, now: number): number {
   return Math.max(0, t.durationMs - elapsedMs(t, now));
 }
 
-/** Una actividad que no es estudio (lectura, ejercicio, meditar, Anki o siesta): sin pausas ni Flow. */
+/** 1.4: ¿esta vuelta sigue contando después de la meta? (lectura y ejercicio). */
+export const hasExtra = (t: Pick<TimerState, 'act'> | null | undefined): boolean => Boolean(t?.act && activityDef(t.act).extra);
+
+/** 1.4: el tiempo extra que llevas pasada la meta (0 si todavía no llegas). */
+export function extraMs(t: TimerState, now: number): number {
+  return hasExtra(t) ? Math.max(0, elapsedMs(t, now) - t.durationMs) : 0;
+}
+
+/** 1.4: con tiempo extra, ¿ya llegó al tope de 4 horas? */
+export const extraCapped = (t: TimerState, now: number): boolean => hasExtra(t) && elapsedMs(t, now) >= EXTRA_CAP_MIN * 60_000;
+
+/** Una actividad que no es estudio (lectura, ejercicio, meditar, Anki o siesta): sin Flow ni estricto. */
 export const isActivityTimer = (t: Pick<TimerState, 'act'> | null | undefined): boolean => Boolean(t?.act && t.act !== 'estudio');
 
 /** Después de terminar una vuelta: qué sigue y cómo queda el ciclo. */
